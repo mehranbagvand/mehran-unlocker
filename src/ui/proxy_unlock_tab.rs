@@ -257,7 +257,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 .vpn_status
                 .as_ref()
                 .map(|s| s.proxy_addr())
-                .unwrap_or_else(|| "127.0.0.1:10808".to_string());
+                .unwrap_or_else(|| crate::vpn_process::VPN_PROXY_ADDR.to_string());
             let net_val = state
                 .vpn_status
                 .as_ref()

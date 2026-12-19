@@ -21,7 +21,7 @@ use crate::orchestrator::{
 use crate::vpn_client::{
     AccountsResponse, LocationItem, RoutingInfo, TunProgram, VpnClient, VpnStatus, WarpInfo,
 };
-use crate::vpn_process::VpnProcess;
+use crate::vpn_process::{VpnProcess, VPN_API_ADDR, VPN_PROXY_ADDR};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
@@ -49,7 +49,7 @@ pub struct VpnConfigEdit {
 impl Default for VpnConfigEdit {
     fn default() -> Self {
         Self {
-            proxy_listen: "127.0.0.1:10808".to_string(),
+            proxy_listen: VPN_PROXY_ADDR.to_string(),
             transport: "h2".to_string(),
             ip_version: "auto".to_string(),
             api_relay_enabled: true,
@@ -143,10 +143,31 @@ impl AppState {
         worker.send(Cmd::RefreshSystem);
 
         let mut vpn_process = VpnProcess::discover();
-        let vpn_client = VpnClient::new("127.0.0.1:10820", vpn_process.data_dir.clone());
+        let vpn_client = VpnClient::new(VPN_API_ADDR, vpn_process.data_dir.clone());
         let _ = vpn_process.ensure_running(&vpn_client);
 
         let (bg_tx, bg_rx) = mpsc::channel();
+        // Wait for our newly spawned VPN core in background, then populate UI
+        {
+            let client = vpn_client.clone();
+            let tx = bg_tx.clone();
+            thread::spawn(move || {
+                let start = Instant::now();
+                while !client.is_alive() && start.elapsed() < Duration::from_secs(6) {
+                    thread::sleep(Duration::from_millis(150));
+                }
+                let _ = tx.send(BgResult::Status(client.get_status()));
+                let _ = tx.send(BgResult::Locations(
+                    client.get_locations().map(|r| r.locations),
+                ));
+                let _ = tx.send(BgResult::Settings(client.get_settings()));
+                let _ = tx.send(BgResult::Warp(client.get_warp()));
+                let _ = tx.send(BgResult::Routing(client.get_routing()));
+                let _ = tx.send(BgResult::Accounts(client.get_accounts()));
+                let _ = tx.send(BgResult::TunPrograms(client.get_tun_programs()));
+                let _ = tx.send(BgResult::Logs(client.get_logs()));
+            });
+        }
 
         let mut state = Self {
             tab: ActiveTab::ProxyUnlock,

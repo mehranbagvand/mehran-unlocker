@@ -40,7 +40,7 @@ pub fn spawn_connect_and_unlock(
         while !client.is_alive() {
             if Instant::now() >= deadline {
                 let _ = tx.send(OrchestratorEvent::Finished(Err(
-                    "VPN core did not respond on 127.0.0.1:10820".to_string(),
+                    "VPN core did not respond on 127.0.0.1:10821".to_string(),
                 )));
                 return;
             }
@@ -75,7 +75,7 @@ pub fn spawn_connect_and_unlock(
             return;
         }
 
-        let mut proxy_addr = "127.0.0.1:10808".to_string();
+        let mut proxy_addr = crate::vpn_process::VPN_PROXY_ADDR.to_string();
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(10) {
             if let Ok(st) = client.get_status() {

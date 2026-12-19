@@ -118,7 +118,7 @@ impl VpnStatus {
 
     pub fn proxy_addr(&self) -> String {
         if self.proxy.listen.trim().is_empty() {
-            "127.0.0.1:10808".to_string()
+            crate::vpn_process::VPN_PROXY_ADDR.to_string()
         } else {
             self.proxy.listen.clone()
         }
