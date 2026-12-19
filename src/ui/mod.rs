@@ -35,32 +35,70 @@ pub enum ActiveTab {
 #[derive(Debug, Clone)]
 pub struct VpnConfigEdit {
     pub proxy_listen: String,
+    pub proxy_username: String,
+    pub proxy_password: String,
+    pub proxy_server: String,
     pub transport: String,
     pub ip_version: String,
+    pub upstream_connections: String,
+    pub max_connections: String,
+    pub idle_sleep: String,
+    pub switch_threshold_percent: String,
+    pub api_relay: String,
     pub api_relay_enabled: bool,
     pub shared_relay_enabled: bool,
     pub api_relay_ech: String,
+    pub api_relay_ech_config: String,
+    pub guardian_endpoint: String,
     pub hello_split: String,
     pub warp_enabled: bool,
-    pub routing_enabled: bool,
     pub upstream_proxy_enabled: bool,
     pub upstream_proxy: String,
+    pub upstream_proxy_username: String,
+    pub upstream_proxy_password: String,
+    pub dns_servers: String,
+    pub dns_fallback: bool,
+    pub routing_enabled: bool,
+    pub routing_region: String,
+    pub routing_direct: String,
+    pub routing_block: String,
+    pub routing_proxy: String,
+    pub verbose_logging: bool,
 }
 
 impl Default for VpnConfigEdit {
     fn default() -> Self {
         Self {
             proxy_listen: VPN_PROXY_ADDR.to_string(),
+            proxy_username: String::new(),
+            proxy_password: String::new(),
+            proxy_server: String::new(),
             transport: "h2".to_string(),
             ip_version: "auto".to_string(),
+            upstream_connections: "1".to_string(),
+            max_connections: "256".to_string(),
+            idle_sleep: "15m0s".to_string(),
+            switch_threshold_percent: "95".to_string(),
+            api_relay: String::new(),
             api_relay_enabled: true,
             shared_relay_enabled: true,
             api_relay_ech: "on".to_string(),
+            api_relay_ech_config: String::new(),
+            guardian_endpoint: "https://vpn.mozilla.org".to_string(),
             hello_split: "auto".to_string(),
             warp_enabled: true,
-            routing_enabled: true,
             upstream_proxy_enabled: false,
             upstream_proxy: String::new(),
+            upstream_proxy_username: String::new(),
+            upstream_proxy_password: String::new(),
+            dns_servers: "https://1.1.1.1/dns-query, https://8.8.8.8/dns-query, https://9.9.9.9/dns-query".to_string(),
+            dns_fallback: true,
+            routing_enabled: true,
+            routing_region: "ir".to_string(),
+            routing_direct: String::new(),
+            routing_block: String::new(),
+            routing_proxy: String::new(),
+            verbose_logging: false,
         }
     }
 }
@@ -76,6 +114,10 @@ pub enum BgResult {
     TunPrograms(Result<Vec<TunProgram>, String>),
     Logs(Result<Vec<String>, String>),
     DnsTest(Result<String, String>),
+    DiagnosticMsg(String),
+    RoutingTestResult(String),
+    Connections(String),
+    BackupData(String),
     SignIn(Result<Value, String>),
     GitResult(Result<String, String>),
     ActionError(String),
@@ -121,6 +163,11 @@ pub struct AppState {
     pub signin_session_id: Option<String>,
     pub signin_busy: bool,
     pub signin_message: Option<String>,
+    pub routing_test_target: String,
+    pub routing_test_result: Option<String>,
+    pub diagnostic_msg: Option<String>,
+    pub active_connections_text: Option<String>,
+    pub backup_json_text: String,
     pub bg_tx: Sender<BgResult>,
     pub bg_rx: Receiver<BgResult>,
 
@@ -206,6 +253,11 @@ impl AppState {
             signin_session_id: None,
             signin_busy: false,
             signin_message: None,
+            routing_test_target: "google.com".to_string(),
+            routing_test_result: None,
+            diagnostic_msg: None,
+            active_connections_text: None,
+            backup_json_text: String::new(),
             bg_tx,
             bg_rx,
             orchestrator_rx: None,
@@ -273,7 +325,14 @@ impl AppState {
                 BgResult::Accounts(Ok(a)) => self.accounts_info = Some(a),
                 BgResult::TunPrograms(Ok(t)) => self.tun_programs = t,
                 BgResult::Logs(Ok(l)) => self.vpn_logs = l,
-                BgResult::DnsTest(Ok(msg)) => self.vpn_logs.push(msg),
+                BgResult::DnsTest(Ok(msg)) => {
+                    self.diagnostic_msg = Some(msg.clone());
+                    self.vpn_logs.push(msg);
+                }
+                BgResult::DiagnosticMsg(msg) => self.diagnostic_msg = Some(msg),
+                BgResult::RoutingTestResult(msg) => self.routing_test_result = Some(msg),
+                BgResult::Connections(msg) => self.active_connections_text = Some(msg),
+                BgResult::BackupData(json_str) => self.backup_json_text = json_str,
                 BgResult::SignIn(r) => {
                     self.signin_busy = false;
                     match r {
@@ -411,20 +470,70 @@ impl AppState {
         if let Some(obj) = cfg.as_object_mut() {
             if let Some(proxy) = obj.get_mut("proxy").and_then(|v| v.as_object_mut()) {
                 proxy.insert("listen".into(), Value::String(self.vpn_cfg_edit.proxy_listen.clone()));
+                proxy.insert("username".into(), Value::String(self.vpn_cfg_edit.proxy_username.clone()));
+                proxy.insert("password".into(), Value::String(self.vpn_cfg_edit.proxy_password.clone()));
+                proxy.insert("server".into(), Value::String(self.vpn_cfg_edit.proxy_server.clone()));
                 proxy.insert("transport".into(), Value::String(self.vpn_cfg_edit.transport.clone()));
                 proxy.insert("ip_version".into(), Value::String(self.vpn_cfg_edit.ip_version.clone()));
+                if let Ok(n) = self.vpn_cfg_edit.upstream_connections.trim().parse::<u64>() {
+                    proxy.insert("upstream_connections".into(), Value::Number(n.into()));
+                }
+                if let Ok(n) = self.vpn_cfg_edit.max_connections.trim().parse::<u64>() {
+                    proxy.insert("max_connections".into(), Value::Number(n.into()));
+                }
+                proxy.insert("idle_sleep".into(), Value::String(self.vpn_cfg_edit.idle_sleep.clone()));
+            }
+            if let Some(acc) = obj.get_mut("accounts").and_then(|v| v.as_object_mut()) {
+                if let Ok(n) = self.vpn_cfg_edit.switch_threshold_percent.trim().parse::<u64>() {
+                    acc.insert("switch_threshold_percent".into(), Value::Number(n.into()));
+                }
             }
             if let Some(net) = obj.get_mut("network").and_then(|v| v.as_object_mut()) {
+                net.insert("api_relay".into(), Value::String(self.vpn_cfg_edit.api_relay.clone()));
                 net.insert("api_relay_enabled".into(), Value::Bool(self.vpn_cfg_edit.api_relay_enabled));
                 net.insert("shared_relay_enabled".into(), Value::Bool(self.vpn_cfg_edit.shared_relay_enabled));
                 net.insert("api_relay_ech".into(), Value::String(self.vpn_cfg_edit.api_relay_ech.clone()));
+                net.insert("api_relay_ech_config".into(), Value::String(self.vpn_cfg_edit.api_relay_ech_config.clone()));
+                net.insert("guardian_endpoint".into(), Value::String(self.vpn_cfg_edit.guardian_endpoint.clone()));
                 net.insert("hello_split".into(), Value::String(self.vpn_cfg_edit.hello_split.clone()));
                 net.insert("warp_enabled".into(), Value::Bool(self.vpn_cfg_edit.warp_enabled));
                 net.insert("upstream_proxy_enabled".into(), Value::Bool(self.vpn_cfg_edit.upstream_proxy_enabled));
                 net.insert("upstream_proxy".into(), Value::String(self.vpn_cfg_edit.upstream_proxy.clone()));
+                net.insert("upstream_proxy_username".into(), Value::String(self.vpn_cfg_edit.upstream_proxy_username.clone()));
+                net.insert("upstream_proxy_password".into(), Value::String(self.vpn_cfg_edit.upstream_proxy_password.clone()));
+            }
+            if let Some(dns) = obj.get_mut("dns").and_then(|v| v.as_object_mut()) {
+                let servers: Vec<Value> = self
+                    .vpn_cfg_edit
+                    .dns_servers
+                    .split([',', '\n'])
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| Value::String(s.to_string()))
+                    .collect();
+                dns.insert("servers".into(), Value::Array(servers));
+                dns.insert("fallback_to_system".into(), Value::Bool(self.vpn_cfg_edit.dns_fallback));
             }
             if let Some(routing) = obj.get_mut("routing").and_then(|v| v.as_object_mut()) {
                 routing.insert("enabled".into(), Value::Bool(self.vpn_cfg_edit.routing_enabled));
+                routing.insert("region".into(), Value::String(self.vpn_cfg_edit.routing_region.clone()));
+                for (key, raw) in [
+                    ("direct", &self.vpn_cfg_edit.routing_direct),
+                    ("block", &self.vpn_cfg_edit.routing_block),
+                    ("proxy", &self.vpn_cfg_edit.routing_proxy),
+                ] {
+                    let arr: Vec<Value> = raw
+                        .split([',', '\n'])
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                        .map(|s| Value::String(s.to_string()))
+                        .collect();
+                    routing.insert(key.into(), Value::Array(arr));
+                }
+            }
+            let log_obj = obj.entry("logging").or_insert_with(|| serde_json::json!({}));
+            if let Some(l) = log_obj.as_object_mut() {
+                l.insert("verbose".into(), Value::Bool(self.vpn_cfg_edit.verbose_logging));
             }
         }
         let client = self.vpn_client.clone();
@@ -434,7 +543,120 @@ impl AppState {
                 let _ = tx.send(BgResult::ActionError(e));
             } else {
                 let _ = tx.send(BgResult::Settings(client.get_settings()));
+                let _ = tx.send(BgResult::DiagnosticMsg("Settings saved.".to_string()));
             }
+        });
+    }
+
+    pub fn restart_proxy(&mut self) {
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        thread::spawn(move || match client.restart_proxy() {
+            Ok(_) => {
+                let _ = tx.send(BgResult::DiagnosticMsg("Proxy restarted.".to_string()));
+                let _ = tx.send(BgResult::Status(client.get_status()));
+            }
+            Err(e) => {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
+        });
+    }
+
+    pub fn test_relay(&mut self) {
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        thread::spawn(move || match client.test_relay() {
+            Ok(v) => {
+                let _ = tx.send(BgResult::DiagnosticMsg(format!("Relay test: {v}")));
+            }
+            Err(e) => {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
+        });
+    }
+
+    pub fn test_upstream_proxy(&mut self) {
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        thread::spawn(move || match client.test_upstream_proxy() {
+            Ok(v) => {
+                let _ = tx.send(BgResult::DiagnosticMsg(format!("Upstream proxy test: {v}")));
+            }
+            Err(e) => {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
+        });
+    }
+
+    pub fn test_routing(&mut self) {
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        let target = self.routing_test_target.trim().to_string();
+        thread::spawn(move || match client.test_routing(&target) {
+            Ok(v) => {
+                let _ = tx.send(BgResult::RoutingTestResult(v.to_string()));
+            }
+            Err(e) => {
+                let _ = tx.send(BgResult::RoutingTestResult(e));
+            }
+        });
+    }
+
+    pub fn refresh_connections(&mut self) {
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        thread::spawn(move || match client.get_connections() {
+            Ok(v) => {
+                let pretty = serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string());
+                let _ = tx.send(BgResult::Connections(pretty));
+            }
+            Err(e) => {
+                let _ = tx.send(BgResult::Connections(e));
+            }
+        });
+    }
+
+    pub fn export_backup(&mut self) {
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        thread::spawn(move || match client.export_backup() {
+            Ok(v) => {
+                let pretty = serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string());
+                let _ = tx.send(BgResult::BackupData(pretty));
+            }
+            Err(e) => {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
+        });
+    }
+
+    pub fn import_backup(&mut self) {
+        let raw = self.backup_json_text.trim().to_string();
+        let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+            self.last_error = Some("Invalid backup JSON".to_string());
+            return;
+        };
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        thread::spawn(move || match client.import_backup(val) {
+            Ok(_) => {
+                let _ = tx.send(BgResult::DiagnosticMsg("Backup imported.".to_string()));
+                let _ = tx.send(BgResult::Accounts(client.get_accounts()));
+                let _ = tx.send(BgResult::Settings(client.get_settings()));
+            }
+            Err(e) => {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
+        });
+    }
+
+    pub fn toggle_account_enabled(&mut self, id: &str, enabled: bool) {
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        let id = id.to_string();
+        thread::spawn(move || {
+            let _ = client.set_account_enabled(&id, enabled);
+            let _ = tx.send(BgResult::Accounts(client.get_accounts()));
         });
     }
 
@@ -972,9 +1194,29 @@ fn sidebar_nav_item(
 
 fn parse_cfg_edit(cfg: &Value) -> VpnConfigEdit {
     let mut e = VpnConfigEdit::default();
+    let join_arr = |v: Option<&Value>| -> String {
+        v.and_then(|a| a.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default()
+    };
+
     if let Some(p) = cfg.get("proxy") {
         if let Some(s) = p.get("listen").and_then(|v| v.as_str()) {
             e.proxy_listen = s.to_string();
+        }
+        if let Some(s) = p.get("username").and_then(|v| v.as_str()) {
+            e.proxy_username = s.to_string();
+        }
+        if let Some(s) = p.get("password").and_then(|v| v.as_str()) {
+            e.proxy_password = s.to_string();
+        }
+        if let Some(s) = p.get("server").and_then(|v| v.as_str()) {
+            e.proxy_server = s.to_string();
         }
         if let Some(s) = p.get("transport").and_then(|v| v.as_str()) {
             e.transport = s.to_string();
@@ -982,8 +1224,25 @@ fn parse_cfg_edit(cfg: &Value) -> VpnConfigEdit {
         if let Some(s) = p.get("ip_version").and_then(|v| v.as_str()) {
             e.ip_version = s.to_string();
         }
+        if let Some(n) = p.get("upstream_connections").and_then(|v| v.as_u64()) {
+            e.upstream_connections = n.to_string();
+        }
+        if let Some(n) = p.get("max_connections").and_then(|v| v.as_u64()) {
+            e.max_connections = n.to_string();
+        }
+        if let Some(s) = p.get("idle_sleep").and_then(|v| v.as_str()) {
+            e.idle_sleep = s.to_string();
+        }
+    }
+    if let Some(a) = cfg.get("accounts") {
+        if let Some(n) = a.get("switch_threshold_percent").and_then(|v| v.as_u64()) {
+            e.switch_threshold_percent = n.to_string();
+        }
     }
     if let Some(n) = cfg.get("network") {
+        if let Some(s) = n.get("api_relay").and_then(|v| v.as_str()) {
+            e.api_relay = s.to_string();
+        }
         if let Some(b) = n.get("api_relay_enabled").and_then(|v| v.as_bool()) {
             e.api_relay_enabled = b;
         }
@@ -992,6 +1251,12 @@ fn parse_cfg_edit(cfg: &Value) -> VpnConfigEdit {
         }
         if let Some(s) = n.get("api_relay_ech").and_then(|v| v.as_str()) {
             e.api_relay_ech = s.to_string();
+        }
+        if let Some(s) = n.get("api_relay_ech_config").and_then(|v| v.as_str()) {
+            e.api_relay_ech_config = s.to_string();
+        }
+        if let Some(s) = n.get("guardian_endpoint").and_then(|v| v.as_str()) {
+            e.guardian_endpoint = s.to_string();
         }
         if let Some(s) = n.get("hello_split").and_then(|v| v.as_str()) {
             e.hello_split = s.to_string();
@@ -1005,10 +1270,36 @@ fn parse_cfg_edit(cfg: &Value) -> VpnConfigEdit {
         if let Some(s) = n.get("upstream_proxy").and_then(|v| v.as_str()) {
             e.upstream_proxy = s.to_string();
         }
+        if let Some(s) = n.get("upstream_proxy_username").and_then(|v| v.as_str()) {
+            e.upstream_proxy_username = s.to_string();
+        }
+        if let Some(s) = n.get("upstream_proxy_password").and_then(|v| v.as_str()) {
+            e.upstream_proxy_password = s.to_string();
+        }
+    }
+    if let Some(d) = cfg.get("dns") {
+        let s = join_arr(d.get("servers"));
+        if !s.is_empty() {
+            e.dns_servers = s;
+        }
+        if let Some(b) = d.get("fallback_to_system").and_then(|v| v.as_bool()) {
+            e.dns_fallback = b;
+        }
     }
     if let Some(r) = cfg.get("routing") {
         if let Some(b) = r.get("enabled").and_then(|v| v.as_bool()) {
             e.routing_enabled = b;
+        }
+        if let Some(s) = r.get("region").and_then(|v| v.as_str()) {
+            e.routing_region = s.to_string();
+        }
+        e.routing_direct = join_arr(r.get("direct"));
+        e.routing_block = join_arr(r.get("block"));
+        e.routing_proxy = join_arr(r.get("proxy"));
+    }
+    if let Some(l) = cfg.get("logging") {
+        if let Some(b) = l.get("verbose").and_then(|v| v.as_bool()) {
+            e.verbose_logging = b;
         }
     }
     e

@@ -475,6 +475,38 @@ impl VpnClient {
         let ep = format!("/api/accounts/{id}");
         self.request("DELETE", &ep, None)
     }
+
+    pub fn reorder_accounts(&self, ids: &[String]) -> Result<Value, String> {
+        self.request("POST", "/api/accounts/order", Some(&json!({ "ids": ids })))
+    }
+
+    pub fn restart_proxy(&self) -> Result<Value, String> {
+        self.request("POST", "/api/proxy/restart", Some(&json!({})))
+    }
+
+    pub fn test_relay(&self) -> Result<Value, String> {
+        self.request("POST", "/api/relay/test", Some(&json!({})))
+    }
+
+    pub fn test_upstream_proxy(&self) -> Result<Value, String> {
+        self.request("POST", "/api/upstream-proxy/test", Some(&json!({})))
+    }
+
+    pub fn test_routing(&self, target: &str) -> Result<Value, String> {
+        self.request("POST", "/api/routing/test", Some(&json!({ "target": target })))
+    }
+
+    pub fn get_connections(&self) -> Result<Value, String> {
+        self.request("GET", "/api/connections", None)
+    }
+
+    pub fn export_backup(&self) -> Result<Value, String> {
+        self.request("GET", "/api/backup", None)
+    }
+
+    pub fn import_backup(&self, data: Value) -> Result<Value, String> {
+        self.request("POST", "/api/backup/import", Some(&json!({ "data": data })))
+    }
 }
 
 fn decode_chunked(mut input: &[u8]) -> Result<Vec<u8>, String> {

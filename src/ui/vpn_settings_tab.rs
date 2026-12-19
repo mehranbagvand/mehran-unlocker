@@ -1,6 +1,6 @@
 use eframe::egui::{self, Color32, RichText, Stroke};
 
-use crate::i18n::{title_font, tr, with_rtl_layout, Lang};
+use crate::i18n::{title_font, tr, translate_log, with_rtl_layout, Lang};
 use crate::ui::AppState;
 
 pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
@@ -9,11 +9,13 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             render_network_settings_card(ui, state, lang);
             ui.add_space(12.0);
-            render_accounts_card(ui, state, lang);
+            render_dns_card(ui, state, lang);
             ui.add_space(12.0);
             render_warp_card(ui, state, lang);
             ui.add_space(12.0);
             render_routing_card(ui, state, lang);
+            ui.add_space(12.0);
+            render_accounts_card(ui, state, lang);
             ui.add_space(12.0);
             render_tun_programs_card(ui, state, lang);
             ui.add_space(12.0);
@@ -37,67 +39,130 @@ fn render_network_settings_card(ui: &mut egui::Ui, state: &mut AppState, lang: L
             ui.label(
                 RichText::new(tr(lang, "vpn_net_title"))
                     .family(title_font())
-                    .size(17.0)
+                    .size(17.5)
                     .color(Color32::from_rgb(226, 232, 240)),
             );
             if ui.button(tr(lang, "btn_refresh")).clicked() {
                 state.refresh_vpn_all();
             }
+            if ui.button(tr(lang, "btn_restart_proxy")).clicked() {
+                state.restart_proxy();
+            }
         });
         ui.add_space(8.0);
 
         ui.horizontal(|ui| {
-            ui.label(tr(lang, "listen_addr"));
-            ui.text_edit_singleline(&mut state.vpn_cfg_edit.proxy_listen);
+            ui.label(tr(lang, "listen_addr")).on_hover_text(tr(lang, "tip_listen"));
+            ui.text_edit_singleline(&mut state.vpn_cfg_edit.proxy_listen)
+                .on_hover_text(tr(lang, "tip_listen"));
         });
         ui.horizontal(|ui| {
-            ui.label(tr(lang, "transport_label"));
+            ui.label(tr(lang, "proxy_user_lbl"));
+            ui.text_edit_singleline(&mut state.vpn_cfg_edit.proxy_username);
+            ui.label(tr(lang, "proxy_pass_lbl"));
+            ui.add(egui::TextEdit::singleline(&mut state.vpn_cfg_edit.proxy_password).password(true));
+        });
+        ui.horizontal(|ui| {
+            ui.label(tr(lang, "custom_server_lbl"));
+            ui.text_edit_singleline(&mut state.vpn_cfg_edit.proxy_server);
+        });
+        ui.horizontal(|ui| {
+            ui.label(tr(lang, "transport_label"))
+                .on_hover_text(tr(lang, "tip_transport"));
             egui::ComboBox::from_id_salt("transport_combo")
                 .selected_text(&state.vpn_cfg_edit.transport)
                 .show_ui(ui, |ui| {
                     for t in ["h2", "h3", "auto"] {
                         ui.selectable_value(&mut state.vpn_cfg_edit.transport, t.to_string(), t);
                     }
-                });
-            ui.label(tr(lang, "ip_ver_label"));
+                })
+                .response
+                .on_hover_text(tr(lang, "tip_transport"));
+            ui.label(tr(lang, "ip_ver_label"))
+                .on_hover_text(tr(lang, "tip_ip_ver"));
             egui::ComboBox::from_id_salt("ipver_combo")
                 .selected_text(&state.vpn_cfg_edit.ip_version)
                 .show_ui(ui, |ui| {
                     for v in ["auto", "ipv4", "ipv6"] {
                         ui.selectable_value(&mut state.vpn_cfg_edit.ip_version, v.to_string(), v);
                     }
-                });
+                })
+                .response
+                .on_hover_text(tr(lang, "tip_ip_ver"));
+        });
+        ui.horizontal(|ui| {
+            ui.label(tr(lang, "upstream_conns_lbl"));
+            ui.add(egui::TextEdit::singleline(&mut state.vpn_cfg_edit.upstream_connections).desired_width(60.0));
+            ui.label(tr(lang, "max_conns_lbl"));
+            ui.add(egui::TextEdit::singleline(&mut state.vpn_cfg_edit.max_connections).desired_width(70.0));
+            ui.label(tr(lang, "idle_sleep_lbl"));
+            ui.add(egui::TextEdit::singleline(&mut state.vpn_cfg_edit.idle_sleep).desired_width(80.0));
         });
 
-        ui.checkbox(&mut state.vpn_cfg_edit.api_relay_enabled, tr(lang, "api_relay_lbl"));
-        ui.checkbox(&mut state.vpn_cfg_edit.shared_relay_enabled, tr(lang, "shared_relay_lbl"));
-        ui.checkbox(&mut state.vpn_cfg_edit.warp_enabled, tr(lang, "warp_enabled_lbl"));
-        ui.checkbox(&mut state.vpn_cfg_edit.routing_enabled, tr(lang, "routing_enabled_lbl"));
+        ui.add_space(6.0);
+        ui.checkbox(&mut state.vpn_cfg_edit.api_relay_enabled, tr(lang, "api_relay_lbl"))
+            .on_hover_text(tr(lang, "tip_api_relay"));
+        if state.vpn_cfg_edit.api_relay_enabled {
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "api_relay_url_lbl"));
+                ui.text_edit_singleline(&mut state.vpn_cfg_edit.api_relay);
+                if ui.button(tr(lang, "btn_test_relay")).clicked() {
+                    state.test_relay();
+                }
+            });
+        }
+        ui.checkbox(&mut state.vpn_cfg_edit.shared_relay_enabled, tr(lang, "shared_relay_lbl"))
+            .on_hover_text(tr(lang, "tip_api_relay"));
 
         ui.horizontal(|ui| {
-            ui.label("ECH:");
+            ui.label(tr(lang, "ech_lbl")).on_hover_text(tr(lang, "tip_ech"));
             egui::ComboBox::from_id_salt("ech_combo")
                 .selected_text(&state.vpn_cfg_edit.api_relay_ech)
                 .show_ui(ui, |ui| {
                     for v in ["on", "auto", "off"] {
                         ui.selectable_value(&mut state.vpn_cfg_edit.api_relay_ech, v.to_string(), v);
                     }
-                });
-            ui.label("Hello Split:");
+                })
+                .response
+                .on_hover_text(tr(lang, "tip_ech"));
+            ui.label(tr(lang, "hello_split_lbl"))
+                .on_hover_text(tr(lang, "tip_hello_split"));
             egui::ComboBox::from_id_salt("hello_combo")
                 .selected_text(&state.vpn_cfg_edit.hello_split)
                 .show_ui(ui, |ui| {
                     for v in ["auto", "on", "off"] {
                         ui.selectable_value(&mut state.vpn_cfg_edit.hello_split, v.to_string(), v);
                     }
-                });
+                })
+                .response
+                .on_hover_text(tr(lang, "tip_hello_split"));
+        });
+        ui.horizontal(|ui| {
+            ui.label(tr(lang, "ech_cfg_lbl"));
+            ui.text_edit_singleline(&mut state.vpn_cfg_edit.api_relay_ech_config);
+        });
+        ui.horizontal(|ui| {
+            ui.label(tr(lang, "guardian_lbl"));
+            ui.text_edit_singleline(&mut state.vpn_cfg_edit.guardian_endpoint);
         });
 
-        ui.checkbox(&mut state.vpn_cfg_edit.upstream_proxy_enabled, tr(lang, "upstream_proxy_lbl"));
+        ui.checkbox(&mut state.vpn_cfg_edit.warp_enabled, tr(lang, "warp_enabled_lbl"))
+            .on_hover_text(tr(lang, "tip_warp"));
+        ui.checkbox(&mut state.vpn_cfg_edit.upstream_proxy_enabled, tr(lang, "upstream_proxy_lbl"))
+            .on_hover_text(tr(lang, "tip_upstream"));
         if state.vpn_cfg_edit.upstream_proxy_enabled {
             ui.horizontal(|ui| {
                 ui.label("URL:");
                 ui.text_edit_singleline(&mut state.vpn_cfg_edit.upstream_proxy);
+                if ui.button(tr(lang, "btn_test_upstream")).clicked() {
+                    state.test_upstream_proxy();
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "proxy_user_lbl"));
+                ui.text_edit_singleline(&mut state.vpn_cfg_edit.upstream_proxy_username);
+                ui.label(tr(lang, "proxy_pass_lbl"));
+                ui.add(egui::TextEdit::singleline(&mut state.vpn_cfg_edit.upstream_proxy_password).password(true));
             });
         }
 
@@ -110,6 +175,39 @@ fn render_network_settings_card(ui: &mut egui::Ui, state: &mut AppState, lang: L
                 state.reset_vpn_settings();
             }
         });
+        if let Some(msg) = &state.diagnostic_msg {
+            ui.label(RichText::new(msg).size(12.0).color(Color32::from_rgb(110, 231, 183)));
+        }
+    });
+}
+
+fn render_dns_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
+    card_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(
+            RichText::new(tr(lang, "dns_title"))
+                .family(title_font())
+                .size(17.5)
+                .color(Color32::from_rgb(226, 232, 240)),
+        )
+        .on_hover_text(tr(lang, "tip_dns"));
+        ui.add_space(6.0);
+        ui.label(tr(lang, "dns_servers_lbl"));
+        ui.add(
+            egui::TextEdit::multiline(&mut state.vpn_cfg_edit.dns_servers)
+                .desired_rows(2)
+                .desired_width(ui.available_width()),
+        )
+        .on_hover_text(tr(lang, "tip_dns"));
+        ui.checkbox(&mut state.vpn_cfg_edit.dns_fallback, tr(lang, "dns_fallback_lbl"));
+        ui.horizontal(|ui| {
+            if ui.button(tr(lang, "btn_save")).clicked() {
+                state.save_vpn_settings();
+            }
+            if ui.button(tr(lang, "btn_test_dns")).clicked() {
+                state.test_dns();
+            }
+        });
     });
 }
 
@@ -119,9 +217,10 @@ fn render_warp_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.label(
             RichText::new(tr(lang, "warp_title"))
                 .family(title_font())
-                .size(17.0)
+                .size(17.5)
                 .color(Color32::from_rgb(226, 232, 240)),
-        );
+        )
+        .on_hover_text(tr(lang, "tip_warp"));
         ui.add_space(6.0);
         if let Some(w) = &state.warp_info {
             ui.label(format!(
@@ -150,20 +249,52 @@ fn render_routing_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.label(
             RichText::new(tr(lang, "routing_title"))
                 .family(title_font())
-                .size(17.0)
+                .size(17.5)
                 .color(Color32::from_rgb(226, 232, 240)),
+        )
+        .on_hover_text(tr(lang, "tip_routing"));
+        ui.add_space(6.0);
+        ui.checkbox(&mut state.vpn_cfg_edit.routing_enabled, tr(lang, "routing_enabled_lbl"))
+            .on_hover_text(tr(lang, "tip_routing"));
+        ui.horizontal(|ui| {
+            ui.label(tr(lang, "routing_region_lbl"));
+            ui.add(egui::TextEdit::singleline(&mut state.vpn_cfg_edit.routing_region).desired_width(80.0));
+        });
+        ui.label(tr(lang, "routing_direct_lbl"));
+        ui.add(
+            egui::TextEdit::singleline(&mut state.vpn_cfg_edit.routing_direct)
+                .desired_width(ui.available_width()),
         );
+        ui.label(tr(lang, "routing_block_lbl"));
+        ui.add(
+            egui::TextEdit::singleline(&mut state.vpn_cfg_edit.routing_block)
+                .desired_width(ui.available_width()),
+        );
+        ui.label(tr(lang, "routing_proxy_lbl"));
+        ui.add(
+            egui::TextEdit::singleline(&mut state.vpn_cfg_edit.routing_proxy)
+                .desired_width(ui.available_width()),
+        );
+
+        ui.horizontal(|ui| {
+            if ui.button(tr(lang, "btn_save")).clicked() {
+                state.save_vpn_settings();
+            }
+            if ui.button(tr(lang, "btn_update_routing")).clicked() {
+                state.update_routing();
+            }
+        });
+
         ui.add_space(6.0);
-        if let Some(r) = &state.routing_info {
-            ui.label(format!(
-                "Enabled: {} | Region: {} | Source: {}",
-                r.enabled, r.region, r.source
-            ));
-            ui.label(format!("Direct: {}", r.direct.join(", ")));
-        }
-        ui.add_space(6.0);
-        if ui.button(tr(lang, "btn_update_routing")).clicked() {
-            state.update_routing();
+        ui.horizontal(|ui| {
+            ui.label(tr(lang, "routing_test_lbl"));
+            ui.text_edit_singleline(&mut state.routing_test_target);
+            if ui.button(tr(lang, "btn_test_routing")).clicked() {
+                state.test_routing();
+            }
+        });
+        if let Some(res) = &state.routing_test_result {
+            ui.label(RichText::new(res).size(12.0).color(Color32::from_rgb(96, 165, 250)));
         }
     });
 }
@@ -174,9 +305,17 @@ fn render_accounts_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.label(
             RichText::new(tr(lang, "accounts_title"))
                 .family(title_font())
-                .size(17.0)
+                .size(17.5)
                 .color(Color32::from_rgb(226, 232, 240)),
         );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(tr(lang, "switch_threshold_lbl"));
+            ui.add(egui::TextEdit::singleline(&mut state.vpn_cfg_edit.switch_threshold_percent).desired_width(60.0));
+            if ui.button(tr(lang, "btn_save")).clicked() {
+                state.save_vpn_settings();
+            }
+        });
         ui.add_space(6.0);
         if let Some(acc) = &state.accounts_info {
             let items = acc.accounts.clone();
@@ -188,6 +327,10 @@ fn render_accounts_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
+                            let mut en = a.enabled;
+                            if ui.checkbox(&mut en, "").changed() {
+                                state.toggle_account_enabled(&a.id, en);
+                            }
                             let badge = if a.active { "● " } else { "○ " };
                             let col = if a.active {
                                 Color32::from_rgb(52, 211, 153)
@@ -261,6 +404,25 @@ fn render_accounts_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             ui.add_space(4.0);
             ui.label(RichText::new(msg).size(12.0).color(Color32::from_rgb(253, 224, 71)));
         }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button(tr(lang, "btn_export_backup")).clicked() {
+                state.export_backup();
+            }
+            if ui.button(tr(lang, "btn_import_backup")).clicked() {
+                state.import_backup();
+            }
+        });
+        if !state.backup_json_text.is_empty() {
+            ui.add(
+                egui::TextEdit::multiline(&mut state.backup_json_text)
+                    .desired_rows(3)
+                    .desired_width(ui.available_width()),
+            );
+        }
     });
 }
 
@@ -270,7 +432,7 @@ fn render_tun_programs_card(ui: &mut egui::Ui, state: &AppState, lang: Lang) {
         ui.label(
             RichText::new(tr(lang, "tun_title"))
                 .family(title_font())
-                .size(17.0)
+                .size(17.5)
                 .color(Color32::from_rgb(226, 232, 240)),
         );
         ui.add_space(4.0);
@@ -296,23 +458,40 @@ fn render_logs_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             ui.label(
                 RichText::new(tr(lang, "logs_title"))
                     .family(title_font())
-                    .size(17.0)
+                    .size(17.5)
                     .color(Color32::from_rgb(226, 232, 240)),
             );
             if ui.button(tr(lang, "btn_test_dns")).clicked() {
                 state.test_dns();
             }
+            if ui.button(tr(lang, "btn_refresh_conns")).clicked() {
+                state.refresh_connections();
+            }
         });
+        ui.checkbox(&mut state.vpn_cfg_edit.verbose_logging, tr(lang, "verbose_log_lbl"));
+        if let Some(conns) = &state.active_connections_text {
+            egui::ScrollArea::vertical()
+                .id_salt("active_conns_scroll")
+                .max_height(90.0)
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(conns)
+                            .monospace()
+                            .size(11.0)
+                            .color(Color32::from_rgb(96, 165, 250)),
+                    );
+                });
+        }
         ui.add_space(4.0);
         egui::ScrollArea::vertical()
             .id_salt("vpn_logs_scroll")
             .max_height(150.0)
             .show(ui, |ui| {
                 for line in state.vpn_logs.iter().rev().take(40).rev() {
+                    let translated = translate_log(lang, line);
                     ui.label(
-                        RichText::new(line)
-                            .monospace()
-                            .size(11.5)
+                        RichText::new(translated)
+                            .size(12.0)
                             .color(Color32::from_rgb(148, 163, 184)),
                     );
                 }
