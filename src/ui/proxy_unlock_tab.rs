@@ -174,11 +174,57 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             ui.label(
                 RichText::new(orb_caption)
                     .family(title_font())
-                    .size(20.0)
+                    .size(21.0)
                     .color(orb_color),
             );
 
-            // Unlocker badge + active flag centered below Power Orb (headline removed)
+            // Resolve actual connected location (exit -> proxy -> selection)
+            let connected_cc = state
+                .vpn_status
+                .as_ref()
+                .map(|s| {
+                    if let Some(ex) = &s.exit {
+                        if !ex.country_code.is_empty() {
+                            return ex.country_code.clone();
+                        }
+                    }
+                    if !s.proxy.country_code.is_empty() {
+                        return s.proxy.country_code.clone();
+                    }
+                    s.selection.clone()
+                })
+                .unwrap_or_default();
+
+            let loc_val = state
+                .vpn_status
+                .as_ref()
+                .map(|s| {
+                    let country = s
+                        .exit
+                        .as_ref()
+                        .map(|e| e.country_name.as_str())
+                        .filter(|x| !x.is_empty())
+                        .or_else(|| {
+                            Some(s.proxy.country_name.as_str()).filter(|x| !x.is_empty())
+                        })
+                        .or_else(|| Some(s.selection_name.as_str()).filter(|x| !x.is_empty()));
+                    let city = s
+                        .exit
+                        .as_ref()
+                        .map(|e| e.city.as_str())
+                        .filter(|x| !x.is_empty())
+                        .or_else(|| Some(s.proxy.city_name.as_str()).filter(|x| !x.is_empty()));
+                    match (country, city) {
+                        (Some(c), Some(ct)) if ct != c => format!("{c} — {ct} ({connected_cc})"),
+                        (Some(c), _) if !connected_cc.is_empty() => format!("{c} ({connected_cc})"),
+                        (Some(c), _) => c.to_string(),
+                        _ if !s.selection.is_empty() => s.selection.clone(),
+                        _ => "-".to_string(),
+                    }
+                })
+                .unwrap_or_else(|| "-".to_string());
+
+            // Unlocker badge + connected location flag centered below Power Orb
             centered_row(ui, "hero_badge_row", |ui| {
                 if unlocker_up {
                     pill(
@@ -195,25 +241,12 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                         Color32::from_rgb(253, 224, 71),
                     );
                 }
-                if let Some(st) = &state.vpn_status {
-                    state.flags.show(ui, &st.selection, egui::vec2(26.0, 18.0));
+                if !connected_cc.is_empty() {
+                    state.flags.show(ui, &connected_cc, egui::vec2(26.0, 18.0));
                 }
             });
 
             // Minimal single-line summary centered
-            let loc_val = state
-                .vpn_status
-                .as_ref()
-                .map(|s| {
-                    if !s.selection_name.is_empty() {
-                        format!("{} ({})", s.selection_name, s.selection)
-                    } else if !s.selection.is_empty() {
-                        s.selection.clone()
-                    } else {
-                        "-".to_string()
-                    }
-                })
-                .unwrap_or_else(|| "-".to_string());
             let ip_val = state
                 .vpn_status
                 .as_ref()
@@ -225,6 +258,12 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 .as_ref()
                 .map(|s| s.proxy_addr())
                 .unwrap_or_else(|| "127.0.0.1:10808".to_string());
+            let net_val = state
+                .vpn_status
+                .as_ref()
+                .and_then(|s| s.exit.as_ref())
+                .map(|e| e.network.clone())
+                .unwrap_or_default();
 
             centered_row(ui, "hero_stats_row", |ui| {
                 minimal_stat(ui, tr(lang, "proxy_port"), &proxy_val);
@@ -232,6 +271,14 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 minimal_stat(ui, tr(lang, "exit_ip"), &ip_val);
                 ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
                 minimal_stat(ui, tr(lang, "active_location"), &loc_val);
+                if vpn_up && !net_val.is_empty() {
+                    ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
+                    ui.label(
+                        RichText::new(&net_val)
+                            .size(12.0)
+                            .color(Color32::from_rgb(148, 163, 184)),
+                    );
+                }
             });
 
             // Network Mode + inline Unlock toggles centered

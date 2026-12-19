@@ -15,10 +15,10 @@ if [[ ! -f "$BIN_SRC" ]]; then
   (cd "$ROOT_DIR" && cargo build --release)
 fi
 
-cp -f "$BIN_SRC" "$INSTALL_DIR/mehran_unlocker"
+cp -f --remove-destination "$BIN_SRC" "$INSTALL_DIR/mehran_unlocker"
 chmod +x "$INSTALL_DIR/mehran_unlocker"
 
-cp -a "$ROOT_DIR/upstream/vpn-core/core/"* "$INSTALL_DIR/core/"
+cp -a --remove-destination "$ROOT_DIR/upstream/vpn-core/core/"* "$INSTALL_DIR/core/"
 chmod +x "$INSTALL_DIR/core/"*
 
 if [[ -d "$ROOT_DIR/upstream/vpn-core/assets/flags" ]]; then

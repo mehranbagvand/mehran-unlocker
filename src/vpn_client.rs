@@ -113,6 +113,7 @@ pub struct VpnStatus {
 impl VpnStatus {
     pub fn is_running(&self) -> bool {
         self.state.phase.eq_ignore_ascii_case("running")
+            || self.state.phase.eq_ignore_ascii_case("connected")
     }
 
     pub fn proxy_addr(&self) -> String {
