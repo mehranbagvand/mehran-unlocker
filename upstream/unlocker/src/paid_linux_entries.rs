@@ -1,0 +1,869 @@
+//! User-owned Linux application launchers and reversible FREE/PAID switching.
+
+use crate::paid::{PaidApp, PaidAppStatus};
+use crate::paid_linux::{APPS, LAUNCH_FLAG};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+const DESKTOP_MARK: &str = "# AI Unlocker PAID entry ";
+const CLI_MARK: &str = "#!/bin/sh\n# AI Unlocker PAID CLI\n";
+const CLI_SHADOW_MARK: &str = "# AI Unlocker PAID CLI shadow ";
+const CLI_BACKUP: &str = ".agy-agunlocker-original";
+
+/// A terminal command switched to PAID by a wrapper with the same name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CliSpec {
+    pub(crate) app: PaidApp,
+    pub(crate) name: &'static str,
+    backup: &'static str,
+    // agy keeps its historical canonical shadow target. Claude Code and Codex
+    // update by re-pointing a symlink, so their shadow follows the entry path.
+    canonical_shadow: bool,
+}
+
+const AGY: CliSpec = CliSpec {
+    app: PaidApp::AntigravityCli,
+    name: "agy",
+    backup: CLI_BACKUP,
+    canonical_shadow: true,
+};
+const CLAUDE: CliSpec = CliSpec {
+    app: PaidApp::ClaudeCode,
+    name: "claude",
+    backup: ".claude-agunlocker-original",
+    canonical_shadow: false,
+};
+const CODEX: CliSpec = CliSpec {
+    app: PaidApp::CodexCli,
+    name: "codex",
+    backup: ".codex-agunlocker-original",
+    canonical_shadow: false,
+};
+const AGENT_CLIS: [CliSpec; 2] = [CLAUDE, CODEX];
+
+pub(crate) fn cli_spec(app: PaidApp) -> Option<CliSpec> {
+    match app {
+        PaidApp::AntigravityCli => Some(AGY),
+        PaidApp::ClaudeCode => Some(CLAUDE),
+        PaidApp::CodexCli => Some(CODEX),
+        _ => None,
+    }
+}
+
+/// Third-party agent CLIs found on PATH rather than by the Antigravity scan.
+pub(crate) fn is_agent_cli(app: PaidApp) -> bool {
+    AGENT_CLIS.iter().any(|spec| spec.app == app)
+}
+
+fn desktop_name(app: PaidApp) -> Option<&'static str> {
+    match app {
+        PaidApp::AntigravityDesktop => Some("antigravity.desktop"),
+        PaidApp::AntigravityIde => Some("antigravity-ide.desktop"),
+        _ => None,
+    }
+}
+
+pub(super) fn desktop_path(name: &str) -> io::Result<PathBuf> {
+    // Use the same XDG data root as the application installer and the relay.
+    let data = crate::dns_forwarder::log_dir();
+    let base = data
+        .parent()
+        .filter(|base| base.is_absolute())
+        .ok_or_else(|| io::Error::other("Каталог данных пользователя недоступен."))?;
+    Ok(base.join("applications").join(name))
+}
+
+pub(super) fn read_user_entry(path: &Path) -> io::Result<Option<(String, u32)>> {
+    let mut file = match OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.uid() != unsafe { libc::geteuid() } {
+        return Err(io::Error::other(
+            "Ярлык должен быть обычным файлом пользователя.",
+        ));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(Some((text, metadata.mode() & 0o777)))
+}
+
+fn cli_wrapper(path: &Path) -> bool {
+    let mut prefix = [0u8; CLI_MARK.len()];
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .is_ok_and(|mut file| {
+            file.metadata().is_ok_and(|metadata| metadata.is_file())
+                && file.read_exact(&mut prefix).is_ok()
+                && prefix == CLI_MARK.as_bytes()
+        })
+}
+
+fn shadow_cli_path_for(home: &Path, name: &str) -> PathBuf {
+    home.join(".local/bin").join(name)
+}
+
+fn shadow_cli_path(name: &str) -> io::Result<PathBuf> {
+    let home = std::env::var_os("HOME").ok_or_else(|| io::Error::other("HOME не задан."))?;
+    Ok(shadow_cli_path_for(&fs::canonicalize(home)?, name))
+}
+
+/// True for our wrapper, also when reached through a symlink.
+pub(crate) fn is_managed_wrapper(path: &Path) -> bool {
+    cli_wrapper(path) || fs::canonicalize(path).is_ok_and(|target| cli_wrapper(&target))
+}
+
+fn read_shadow_target(path: &Path) -> Option<PathBuf> {
+    let text = read_user_entry(path).ok().flatten()?.0;
+    if !text.starts_with(CLI_MARK) {
+        return None;
+    }
+    let line = text.lines().nth(2)?;
+    let raw = line.strip_prefix(CLI_SHADOW_MARK)?;
+    let target: String = serde_json::from_str(raw).ok()?;
+    let target = PathBuf::from(target);
+    target.is_absolute().then_some(target)
+}
+
+fn path_precedes(path_env: Option<&std::ffi::OsStr>, preferred: &Path, other: &Path) -> bool {
+    let Some(path_env) = path_env else {
+        return false;
+    };
+    let normalize = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let preferred = normalize(preferred);
+    let other = normalize(other);
+    let mut preferred_idx = None;
+    let mut other_idx = None;
+    for (idx, entry) in std::env::split_paths(path_env).enumerate() {
+        let norm = normalize(&entry);
+        if preferred_idx.is_none() && norm == preferred {
+            preferred_idx = Some(idx);
+        }
+        if other_idx.is_none() && norm == other {
+            other_idx = Some(idx);
+        }
+    }
+    match (preferred_idx, other_idx) {
+        (Some(p), Some(o)) => p < o,
+        (Some(_), None) => true,
+        _ => false,
+    }
+}
+
+pub(crate) fn native_cli(path: PathBuf) -> PathBuf {
+    native_cli_with(path, CLI_BACKUP)
+}
+
+fn native_cli_with(path: PathBuf, backup: &str) -> PathBuf {
+    if let Some(target) = read_shadow_target(&path) {
+        target
+    } else if cli_wrapper(&path) {
+        path.with_file_name(backup)
+    } else {
+        path
+    }
+}
+
+/// The real program behind `entry` (a wrapper, a shadow or the program itself).
+pub(crate) fn agent_native(spec: CliSpec, entry: PathBuf) -> Option<PathBuf> {
+    let native = native_cli_with(entry, spec.backup);
+    (native.is_file() && !is_managed_wrapper(&native)).then_some(native)
+}
+
+// A desktop session often lacks the shell's PATH additions, so the usual
+// per-user install roots of the native installers and npm/bun/volta/nvm follow.
+fn agent_cli_dirs(home: Option<&Path>, path_env: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = path_env
+        .map(|value| {
+            std::env::split_paths(value)
+                .filter(|dir| dir.is_absolute())
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(home) = home.filter(|home| home.is_absolute()) {
+        for rel in [".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".volta/bin", "bin"] {
+            dirs.push(home.join(rel));
+        }
+        if let Ok(entries) = fs::read_dir(home.join(".nvm/versions/node")) {
+            let mut nodes: Vec<PathBuf> = entries.flatten().map(|entry| entry.path().join("bin")).collect();
+            nodes.sort();
+            nodes.reverse();
+            dirs.extend(nodes);
+        }
+    }
+    dirs.extend(["/usr/local/bin", "/usr/bin", "/home/linuxbrew/.linuxbrew/bin"].map(PathBuf::from));
+    dirs
+}
+
+fn find_agent_cli_in(
+    spec: CliSpec,
+    home: Option<&Path>,
+    path_env: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    agent_cli_dirs(home, path_env)
+        .into_iter()
+        .map(|dir| dir.join(spec.name))
+        .find(|entry| fs::symlink_metadata(entry).is_ok() && agent_native(spec, entry.clone()).is_some())
+}
+
+/// The command the user's shell would run for Claude Code or Codex CLI.
+pub(crate) fn find_agent_cli(app: PaidApp) -> Option<PathBuf> {
+    let spec = cli_spec(app).filter(|spec| is_agent_cli(spec.app))?;
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let path_env = std::env::var_os("PATH");
+    find_agent_cli_in(spec, home.as_deref(), path_env.as_deref())
+}
+
+pub(crate) fn statuses(rows: &[crate::ops::InstallRow]) -> Vec<PaidAppStatus> {
+    APPS.into_iter()
+        .map(|app| {
+            if app == PaidApp::GeminiDesktop {
+                return crate::gemini_linux::status();
+            }
+            let discovered = is_agent_cli(app)
+                .then(|| find_agent_cli(app).and_then(|entry| entry.parent().map(Path::to_path_buf)))
+                .flatten();
+            let install = if is_agent_cli(app) {
+                discovered.as_deref()
+            } else {
+                rows.iter()
+                    .find(|row| row.label == app.label())
+                    .and_then(|row| row.path.as_deref())
+            };
+            let found = crate::paid_linux::executable(app, install).is_some();
+            let active = if let Some(name) = desktop_name(app) {
+                desktop_path(name)
+                    .and_then(|path| read_user_entry(&path))
+                    .is_ok_and(|entry| {
+                        entry.is_some_and(|(text, _)| text.starts_with(DESKTOP_MARK))
+                    })
+            } else if let Some(spec) = cli_spec(app) {
+                install.is_some_and(|dir| cli_wrapper(&dir.join(spec.name)))
+                    || shadow_cli_path(spec.name)
+                        .ok()
+                        .is_some_and(|path| read_shadow_target(&path).is_some())
+            } else {
+                false
+            };
+            PaidAppStatus {
+                app,
+                found,
+                active,
+                path_hint: install.map(|dir| dir.display().to_string()),
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn set(app: PaidApp, install: Option<&Path>, paid: bool) -> io::Result<()> {
+    if app == PaidApp::GeminiDesktop {
+        return crate::gemini_linux::set(paid);
+    }
+    let launcher = fs::canonicalize(std::env::current_exe()?)?;
+    if let Some(name) = desktop_name(app) {
+        let path = desktop_path(name)?;
+        let original = read_user_entry(&path)?;
+        let saved = original
+            .as_ref()
+            .and_then(|(text, _)| text.lines().next()?.strip_prefix(DESKTOP_MARK));
+        if let Some(saved) = saved {
+            if !paid {
+                let saved: Option<(String, u32)> = serde_json::from_str(saved)?;
+                if let Some((text, mode)) = saved {
+                    atomic_entry(&path, &text, mode)?;
+                } else {
+                    fs::remove_file(&path)?;
+                }
+            }
+            return Ok(());
+        }
+        if !paid {
+            return Ok(());
+        }
+        let target = crate::paid_linux::executable(app, install)
+            .ok_or_else(|| io::Error::other("Исполняемый файл Antigravity не найден."))?;
+        let source = original.as_ref().map(|(text, _)| text.clone()).or_else(|| {
+            let dirs = std::env::var_os("XDG_DATA_DIRS")
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+            std::env::split_paths(&dirs)
+                .filter(|path| path.is_absolute())
+                .find_map(|path| fs::read_to_string(path.join("applications").join(name)).ok())
+        });
+        let entry = render_desktop(app, &launcher, &target, source.as_deref(), &original)?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        atomic_entry(&path, &entry, original.map_or(0o644, |(_, mode)| mode))?;
+        return Ok(());
+    }
+    let Some(spec) = cli_spec(app) else {
+        return Err(io::Error::other("Приложение недоступно для PAID на Linux."));
+    };
+    let _lock = crate::paid_linux::lock_launch(app).map_err(io::Error::other)?;
+    let install = match install {
+        Some(dir) => dir.to_path_buf(),
+        None if is_agent_cli(app) => match find_agent_cli(app)
+            .and_then(|entry| entry.parent().map(Path::to_path_buf))
+        {
+            Some(dir) => dir,
+            None if !paid => return cleanup_missing_agent_cli(spec),
+            None => {
+                return Err(io::Error::other(format!(
+                    "Команда {} не найдена в PATH и обычных каталогах установки.",
+                    spec.name
+                )));
+            }
+        },
+        None => return Err(io::Error::other("Каталог Antigravity CLI не найден.")),
+    };
+    set_cli(spec, &fs::canonicalize(install)?, &launcher, paid)
+}
+
+pub(crate) fn restore(installs: &[PathBuf]) -> Vec<String> {
+    let mut errors = Vec::new();
+    if let Err(error) = crate::gemini_linux::remove() {
+        errors.push(format!("Gemini: {error}"));
+    }
+    for app in [PaidApp::AntigravityDesktop, PaidApp::AntigravityIde] {
+        let managed = desktop_name(app)
+            .and_then(|name| desktop_path(name).ok())
+            .and_then(|path| read_user_entry(&path).ok().flatten())
+            .is_some_and(|(text, _)| text.starts_with(DESKTOP_MARK));
+        if managed {
+            if let Err(error) = set(app, None, false) {
+                errors.push(format!("{}: {error}", app.label()));
+            }
+        }
+    }
+    for install in installs.iter().filter(|dir| cli_wrapper(&dir.join("agy"))) {
+        if let Err(error) = set(PaidApp::AntigravityCli, Some(install), false) {
+            errors.push(format!("Antigravity CLI ({}): {error}", install.display()));
+        }
+    }
+    for spec in AGENT_CLIS {
+        let Some(dir) = find_agent_cli(spec.app).and_then(|entry| entry.parent().map(Path::to_path_buf)) else {
+            continue;
+        };
+        if cli_wrapper(&dir.join(spec.name)) {
+            if let Err(error) = set(spec.app, Some(&dir), false) {
+                errors.push(format!("{} ({}): {error}", spec.app.label(), dir.display()));
+            }
+        }
+    }
+    for spec in [AGY, CLAUDE, CODEX] {
+        if let Ok(shadow) = shadow_cli_path(spec.name) {
+            if read_shadow_target(&shadow).is_some() {
+                if let Err(error) = fs::remove_file(&shadow) {
+                    errors.push(format!("{} ({}): {error}", spec.app.label(), shadow.display()));
+                }
+            }
+        }
+    }
+    errors
+}
+
+pub(super) fn desktop_arg(path: &Path) -> io::Result<String> {
+    let path = path
+        .to_str()
+        .filter(|path| !path.contains(['\n', '\r']))
+        .ok_or_else(|| io::Error::other("Путь приложения нельзя записать в ярлык."))?;
+    // Desktop string unescaping runs before argument parsing.
+    let argument = path
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('$', "\\$")
+        .replace('\x60', "\\\x60")
+        .replace('%', "%%")
+        .replace('\\', "\\\\");
+    Ok(format!("\"{argument}\""))
+}
+
+fn render_desktop(
+    app: PaidApp,
+    launcher: &Path,
+    target: &Path,
+    original: Option<&str>,
+    saved: &Option<(String, u32)>,
+) -> io::Result<String> {
+    let fallback = format!(
+        "[Desktop Entry]\nType=Application\nName={}\nExec={} %{}\nTerminal=false\n",
+        app.label(),
+        desktop_arg(target)?,
+        if app == PaidApp::AntigravityIde {
+            'F'
+        } else {
+            'U'
+        }
+    );
+    let mut result = format!("{DESKTOP_MARK}{}\n", serde_json::to_string(saved)?);
+    let command = format!(
+        "Exec={} {LAUNCH_FLAG} --gui {} --",
+        desktop_arg(launcher)?,
+        app.id()
+    );
+    let mut has_exec = false;
+    for line in original.unwrap_or(&fallback).lines() {
+        if let Some(exec) = line.strip_prefix("Exec=") {
+            let exec = exec.trim_start();
+            let (program, args) = if let Some(quoted) = exec.strip_prefix('"') {
+                quoted
+                    .split_once('"')
+                    .ok_or_else(|| io::Error::other("Некорректный Exec в ярлыке."))?
+            } else if let Some(quoted) = exec.strip_prefix('\'') {
+                quoted
+                    .split_once('\'')
+                    .ok_or_else(|| io::Error::other("Некорректный Exec в ярлыке."))?
+            } else {
+                let split = exec.find(char::is_whitespace).unwrap_or(exec.len());
+                exec.split_at(split)
+            };
+            let executable = program.replace("%%", "%");
+            if Path::new(&executable).file_name() != target.file_name() {
+                return Err(io::Error::other(
+                    "Ярлык запускает приложение через стороннюю обёртку.",
+                ));
+            }
+            result.push_str(&command);
+            if !args.trim().is_empty() {
+                result.push(' ');
+                result.push_str(args.trim_start());
+            }
+            has_exec = true;
+        } else if line.starts_with("DBusActivatable=") {
+            result.push_str("DBusActivatable=false");
+        } else {
+            result.push_str(line);
+        }
+        result.push('\n');
+    }
+    if !has_exec {
+        return Err(io::Error::other(
+            "В ярлыке Antigravity нет команды запуска.",
+        ));
+    }
+    Ok(result)
+}
+
+fn cleanup_missing_agent_cli(spec: CliSpec) -> io::Result<()> {
+    if let Ok(shadow) = shadow_cli_path(spec.name) {
+        if read_shadow_target(&shadow).is_some() {
+            fs::remove_file(&shadow)?;
+        }
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let path_env = std::env::var_os("PATH");
+    for dir in agent_cli_dirs(home.as_deref(), path_env.as_deref()) {
+        let path = dir.join(spec.name);
+        if cli_wrapper(&path) {
+            let backup = dir.join(spec.backup);
+            if fs::symlink_metadata(&backup).is_ok() {
+                fs::rename(&backup, &path)?;
+            } else {
+                fs::remove_file(&path)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn stop_codex_daemon_best_effort(native_codex: &Path, home: &Path) {
+    let codex_home = std::env::var_os("CODEX_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".codex"));
+    if !codex_home.join("app-server-daemon/daemon.pid").is_file() || !native_codex.is_file() {
+        return;
+    }
+    let mut cmd = std::process::Command::new(native_codex);
+    cmd.args(["app-server", "daemon", "stop"]);
+    let _ = crate::utils::bounded_output(&mut cmd, std::time::Duration::from_secs(5));
+}
+
+fn set_cli(spec: CliSpec, dir: &Path, launcher: &Path, paid: bool) -> io::Result<()> {
+    let home = std::env::var_os("HOME").ok_or_else(|| io::Error::other("HOME не задан."))?;
+    let path_env = std::env::var_os("PATH");
+    set_cli_in(spec, dir, launcher, paid, Path::new(&home), path_env.as_deref())
+}
+
+fn set_cli_in(
+    spec: CliSpec,
+    dir: &Path,
+    launcher: &Path,
+    paid: bool,
+    home: &Path,
+    path_env: Option<&std::ffi::OsStr>,
+) -> io::Result<()> {
+    let name = spec.name;
+    let app_id = spec.app.id();
+    let path = dir.join(name);
+    let backup = dir.join(spec.backup);
+    if let Some(target) = read_shadow_target(&path) {
+        if !paid {
+            fs::remove_file(&path)?;
+            if spec.app == PaidApp::CodexCli {
+                stop_codex_daemon_best_effort(&target, home);
+            }
+        }
+        return Ok(());
+    }
+    if cli_wrapper(&path) {
+        if !paid {
+            fs::rename(&backup, &path)?;
+            if spec.app == PaidApp::CodexCli {
+                stop_codex_daemon_best_effort(&path, home);
+            }
+        }
+        return Ok(());
+    }
+    let home_canon = fs::canonicalize(home)?;
+    let dir_canon = fs::canonicalize(dir)?;
+    if dir_canon.starts_with(&home_canon) {
+        if !paid {
+            return Ok(());
+        }
+        let meta = fs::symlink_metadata(&path)
+            .map_err(|_| io::Error::other(format!("Исполняемый файл {name} не найден.")))?;
+        if !path.is_file() {
+            return Err(io::Error::other(format!(
+                "Исполняемый файл {name} не найден."
+            )));
+        }
+        let launcher = launcher
+            .to_str()
+            .ok_or_else(|| io::Error::other("Некорректный путь AI Unlocker."))?;
+        let wrapper = format!(
+            "{CLI_MARK}exec {} {LAUNCH_FLAG} {app_id} -- \"$@\"\n",
+            crate::elevate::shell_quote(launcher)
+        );
+        if fs::symlink_metadata(&backup).is_ok() {
+            let _ = fs::remove_file(&backup);
+        }
+        if meta.file_type().is_symlink() {
+            let link_target = fs::read_link(&path)?;
+            std::os::unix::fs::symlink(&link_target, &backup).map_err(|error| {
+                io::Error::other(format!(
+                    "Не удалось сохранить ссылку {name} ({}): {error}",
+                    backup.display()
+                ))
+            })?;
+        } else {
+            fs::hard_link(&path, &backup).map_err(|error| {
+                io::Error::other(format!(
+                    "Не удалось сохранить исходный {name} ({}): {error}",
+                    backup.display()
+                ))
+            })?;
+        }
+        if let Err(error) = atomic_entry(&path, &wrapper, 0o755) {
+            fs::remove_file(&backup)?;
+            return Err(error);
+        }
+        if spec.app == PaidApp::CodexCli {
+            stop_codex_daemon_best_effort(&backup, &home_canon);
+        }
+        return Ok(());
+    }
+
+    let shadow = shadow_cli_path_for(&home_canon, name);
+    let shadow_dir = shadow
+        .parent()
+        .ok_or_else(|| io::Error::other("Неверный путь ~/.local/bin."))?;
+    if !paid {
+        if let Some(target) = read_shadow_target(&shadow) {
+            fs::remove_file(&shadow)?;
+            if spec.app == PaidApp::CodexCli {
+                stop_codex_daemon_best_effort(&target, &home_canon);
+            }
+        }
+        return Ok(());
+    }
+    if !path.is_file() {
+        return Err(io::Error::other(format!(
+            "Исполняемый файл {name} не найден."
+        )));
+    }
+    if read_shadow_target(&shadow).is_none() && fs::symlink_metadata(&shadow).is_ok() {
+        return Err(io::Error::other(format!(
+            "В ~/.local/bin/{name} уже существует другой файл — переключение режима системного {name} невозможно."
+        )));
+    }
+    if !path_precedes(path_env, shadow_dir, &dir_canon) {
+        return Err(io::Error::other(format!(
+            "Для переключения режима системного {name} добавьте {} в начало PATH (перед {}) или установите CLI в домашний каталог.",
+            shadow_dir.display(),
+            dir_canon.display(),
+        )));
+    }
+    let launcher = launcher
+        .to_str()
+        .ok_or_else(|| io::Error::other("Некорректный путь AI Unlocker."))?;
+    let target = if spec.canonical_shadow {
+        fs::canonicalize(&path)?
+    } else {
+        dir_canon.join(name)
+    };
+    let target_str = target
+        .to_str()
+        .ok_or_else(|| io::Error::other(format!("Некорректный путь {name}.")))?;
+    let wrapper = format!(
+        "{CLI_MARK}{CLI_SHADOW_MARK}{}\nexec {} {LAUNCH_FLAG} {app_id} -- \"$@\"\n",
+        serde_json::to_string(target_str)?,
+        crate::elevate::shell_quote(launcher)
+    );
+    fs::create_dir_all(shadow_dir)?;
+    atomic_entry(&shadow, &wrapper, 0o755)?;
+    if spec.app == PaidApp::CodexCli {
+        stop_codex_daemon_best_effort(&target, &home_canon);
+    }
+    Ok(())
+}
+
+pub(super) fn atomic_entry(path: &Path, text: &str, mode: u32) -> io::Result<()> {
+    let temporary = path.with_extension(format!("aglaunch-{}", crate::paid::next_conn_id()));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(&temporary)?;
+    let result = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.set_permissions(fs::Permissions::from_mode(mode)))
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::rename(&temporary, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_entry_keeps_arguments_actions_and_exact_restore_data() {
+        let original = "[Desktop Entry]\r\nName=Antigravity IDE\r\n\
+            DBusActivatable=true\r\nExec=\"/opt/Antigravity IDE/antigravity-ide\" %F\r\n\
+            Actions=new-window;\r\n[Desktop Action new-window]\r\nName=New Window\r\n\
+            Exec=\"/opt/Antigravity IDE/antigravity-ide\" --new-window %F\r\n";
+        let saved = Some((original.to_string(), 0o640));
+        let entry = render_desktop(
+            PaidApp::AntigravityIde,
+            Path::new("/home/test/AI Unlocker/ag_unlocker"),
+            Path::new("/opt/Antigravity IDE/antigravity-ide"),
+            Some(original),
+            &saved,
+        )
+        .unwrap();
+        let prefix =
+            "Exec=\"/home/test/AI Unlocker/ag_unlocker\" --paid-launch --gui antigravity-ide --";
+        assert!(entry.contains(&format!("{prefix} %F\n")));
+        assert!(entry.contains(&format!("{prefix} --new-window %F\n")));
+        assert!(entry.contains("DBusActivatable=false\n"));
+        let metadata = entry
+            .lines()
+            .next()
+            .unwrap()
+            .strip_prefix(DESKTOP_MARK)
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Option<(String, u32)>>(metadata).unwrap(),
+            saved
+        );
+    }
+
+    #[test]
+    fn desktop_entry_accepts_single_quoted_kde_exec() {
+        let original = "[Desktop Entry]\nName=Antigravity IDE\n\
+            Exec='/home/oppa/Apps/Antigravity IDE/antigravity-ide'\nType=Application\n";
+        let entry = render_desktop(
+            PaidApp::AntigravityIde,
+            Path::new("/home/oppa/.local/share/ag-unlocker/ag_unlocker"),
+            Path::new("/home/oppa/Apps/Antigravity IDE/antigravity-ide"),
+            Some(original),
+            &Some((original.to_string(), 0o755)),
+        )
+        .unwrap();
+        assert!(entry.contains(
+            "Exec=\"/home/oppa/.local/share/ag-unlocker/ag_unlocker\" --paid-launch --gui antigravity-ide --\n"
+        ));
+    }
+
+    #[test]
+    fn shadow_cli_wrapper_enables_resolves_native_and_restores() {
+        let base = std::env::temp_dir().join("ag_shadow_cli_ok");
+        let _ = fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let sys_dir = base.join("usr_bin");
+        let launcher = base.join("ag_unlocker");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&sys_dir).unwrap();
+        fs::write(sys_dir.join("agy"), b"#!/bin/sh\necho real\n").unwrap();
+        fs::write(&launcher, b"#!/bin/sh\n").unwrap();
+
+        let local_bin = home.join(".local/bin");
+        let path_env = std::env::join_paths([&local_bin, &sys_dir]).unwrap();
+
+        set_cli_in(AGY, &sys_dir, &launcher, true, &home, Some(path_env.as_os_str())).unwrap();
+
+        let shadow = local_bin.join("agy");
+        assert!(shadow.is_file());
+        assert!(cli_wrapper(&shadow));
+        let expected_target = fs::canonicalize(sys_dir.join("agy")).unwrap();
+        assert_eq!(read_shadow_target(&shadow), Some(expected_target.clone()));
+        assert_eq!(native_cli(shadow.clone()), expected_target);
+        assert_eq!(
+            fs::read(sys_dir.join("agy")).unwrap(),
+            b"#!/bin/sh\necho real\n"
+        );
+
+        // Disabling via system dir removes shadow wrapper.
+        set_cli_in(AGY, &sys_dir, &launcher, false, &home, Some(path_env.as_os_str())).unwrap();
+        assert!(!shadow.exists());
+
+        // Re-enable, then disable via shadow dir directly.
+        set_cli_in(AGY, &sys_dir, &launcher, true, &home, Some(path_env.as_os_str())).unwrap();
+        assert!(shadow.is_file());
+        set_cli_in(AGY, &local_bin, &launcher, false, &home, Some(path_env.as_os_str())).unwrap();
+        assert!(!shadow.exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn shadow_cli_rejects_when_local_bin_not_ahead_in_path() {
+        let base = std::env::temp_dir().join("ag_shadow_cli_path");
+        let _ = fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let sys_dir = base.join("usr_bin");
+        let launcher = base.join("ag_unlocker");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&sys_dir).unwrap();
+        fs::write(sys_dir.join("agy"), b"real").unwrap();
+        fs::write(&launcher, b"unlocker").unwrap();
+
+        let local_bin = home.join(".local/bin");
+        let reversed = std::env::join_paths([&sys_dir, &local_bin]).unwrap();
+        assert!(set_cli_in(AGY, &sys_dir, &launcher, true, &home, Some(reversed.as_os_str())).is_err());
+
+        let missing = std::env::join_paths([&sys_dir]).unwrap();
+        assert!(set_cli_in(AGY, &sys_dir, &launcher, true, &home, Some(missing.as_os_str())).is_err());
+        assert!(!local_bin.join("agy").exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn shadow_cli_refuses_to_overwrite_unrelated_local_bin_agy() {
+        let base = std::env::temp_dir().join("ag_shadow_cli_conflict");
+        let _ = fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let local_bin = home.join(".local/bin");
+        let sys_dir = base.join("usr_bin");
+        let launcher = base.join("ag_unlocker");
+        fs::create_dir_all(&local_bin).unwrap();
+        fs::create_dir_all(&sys_dir).unwrap();
+        fs::write(local_bin.join("agy"), b"custom-script").unwrap();
+        fs::write(sys_dir.join("agy"), b"real").unwrap();
+        fs::write(&launcher, b"unlocker").unwrap();
+
+        let path_env = std::env::join_paths([&local_bin, &sys_dir]).unwrap();
+        assert!(set_cli_in(AGY, &sys_dir, &launcher, true, &home, Some(path_env.as_os_str())).is_err());
+        assert_eq!(fs::read(local_bin.join("agy")).unwrap(), b"custom-script");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn agent_cli_symlink_in_home_preserves_link_target_and_restores() {
+        let base = std::env::temp_dir().join("ag_agent_cli_symlink");
+        let _ = fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let local_bin = home.join(".local/bin");
+        let versions = home.join(".local/share/claude/versions");
+        let launcher = base.join("ag_unlocker");
+        fs::create_dir_all(&local_bin).unwrap();
+        fs::create_dir_all(&versions).unwrap();
+        let real_bin = versions.join("2.1.50");
+        fs::write(&real_bin, b"#!/bin/sh\necho claude-2.1.50\n").unwrap();
+        fs::write(&launcher, b"#!/bin/sh\n").unwrap();
+        std::os::unix::fs::symlink("../share/claude/versions/2.1.50", local_bin.join("claude")).unwrap();
+
+        let path_env = std::env::join_paths([&local_bin]).unwrap();
+        assert_eq!(
+            find_agent_cli_in(CLAUDE, Some(&home), Some(path_env.as_os_str())),
+            Some(local_bin.join("claude"))
+        );
+
+        set_cli_in(CLAUDE, &local_bin, &launcher, true, &home, Some(path_env.as_os_str())).unwrap();
+        assert!(cli_wrapper(&local_bin.join("claude")));
+        let wrapper_text = fs::read_to_string(local_bin.join("claude")).unwrap();
+        assert!(wrapper_text.contains("--paid-launch claude-code --"));
+        let resolved = agent_native(CLAUDE, local_bin.join("claude")).unwrap();
+        assert_eq!(fs::canonicalize(&resolved).unwrap(), fs::canonicalize(&real_bin).unwrap());
+        assert_eq!(
+            fs::read_link(local_bin.join(".claude-agunlocker-original")).unwrap(),
+            PathBuf::from("../share/claude/versions/2.1.50")
+        );
+
+        set_cli_in(CLAUDE, &local_bin, &launcher, false, &home, Some(path_env.as_os_str())).unwrap();
+        assert!(!cli_wrapper(&local_bin.join("claude")));
+        assert!(!local_bin.join(".claude-agunlocker-original").exists());
+        assert_eq!(
+            fs::read_link(local_bin.join("claude")).unwrap(),
+            PathBuf::from("../share/claude/versions/2.1.50")
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn agent_cli_system_shadow_follows_symlink_updates_and_restores() {
+        let base = std::env::temp_dir().join("ag_agent_cli_sys_shadow");
+        let _ = fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let local_bin = home.join(".local/bin");
+        let sys_bin = base.join("usr_local_bin");
+        let pkg_v1 = base.join("pkg_v1/codex.js");
+        let pkg_v2 = base.join("pkg_v2/codex.js");
+        let launcher = base.join("ag_unlocker");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&sys_bin).unwrap();
+        fs::create_dir_all(pkg_v1.parent().unwrap()).unwrap();
+        fs::create_dir_all(pkg_v2.parent().unwrap()).unwrap();
+        fs::write(&pkg_v1, b"#!/usr/bin/env node\n// v1\n").unwrap();
+        fs::write(&pkg_v2, b"#!/usr/bin/env node\n// v2\n").unwrap();
+        fs::write(&launcher, b"#!/bin/sh\n").unwrap();
+        std::os::unix::fs::symlink(&pkg_v1, sys_bin.join("codex")).unwrap();
+
+        let path_env = std::env::join_paths([&local_bin, &sys_bin]).unwrap();
+        set_cli_in(CODEX, &sys_bin, &launcher, true, &home, Some(path_env.as_os_str())).unwrap();
+
+        let shadow = local_bin.join("codex");
+        assert!(cli_wrapper(&shadow));
+        let expected_entry = fs::canonicalize(&sys_bin).unwrap().join("codex");
+        assert_eq!(read_shadow_target(&shadow), Some(expected_entry.clone()));
+
+        // Simulate global package upgrade re-pointing /usr/local/bin/codex -> pkg_v2.
+        fs::remove_file(sys_bin.join("codex")).unwrap();
+        std::os::unix::fs::symlink(&pkg_v2, sys_bin.join("codex")).unwrap();
+        let resolved = agent_native(CODEX, shadow.clone()).unwrap();
+        assert_eq!(fs::canonicalize(resolved).unwrap(), fs::canonicalize(&pkg_v2).unwrap());
+
+        set_cli_in(CODEX, &local_bin, &launcher, false, &home, Some(path_env.as_os_str())).unwrap();
+        assert!(!shadow.exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+}
