@@ -105,11 +105,11 @@ pub struct VpnStatus {
     #[serde(default)]
     pub warp: Option<WarpInfo>,
     #[serde(default, deserialize_with = "null_default")]
-    pub system_proxy: bool,
+    pub system_proxy: String,
     #[serde(default, deserialize_with = "null_default")]
     pub system_proxy_supported: bool,
-    #[serde(default, deserialize_with = "null_default")]
-    pub tun: bool,
+    #[serde(default)]
+    pub tun: Value,
     #[serde(default, deserialize_with = "null_default")]
     pub tun_supported: bool,
     #[serde(default)]
@@ -514,17 +514,23 @@ mod tests {
     #[test]
     fn parses_status_and_locations() {
         let raw = r#"{
-            "state": {"phase": "running", "message": "Proxy running", "since": ""},
-            "proxy": {"listen": "127.0.0.1:10808", "country_code": "NL"},
-            "selection": "NL",
-            "selection_name": "Netherlands",
-            "system_proxy": true,
-            "tun": false
+            "state": {"phase": "running", "message": "Proxy running", "since": "2026-12-19T16:38:53+03:30"},
+            "proxy": {"listen": "127.0.0.1:10809", "country_code": "AU", "country_name": "Australia", "city_name": "Australia", "transport": "h2"},
+            "selection": "AU",
+            "selection_name": "Australia",
+            "exit": {"ipv4": "45.58.241.31", "country_code": "AU", "country_name": "Australia", "city": "Sydney", "network": "Mozilla Firefox VPN"},
+            "warp": {"available": true, "on": true, "ways": ["sni"], "sni_names": ["openai.com"]},
+            "system_proxy": "set",
+            "system_proxy_supported": true,
+            "tun": {"state": "off", "installed": true, "programs_supported": true},
+            "tun_supported": true,
+            "traffic": {"up": 100, "down": 200}
         }"#;
         let st: VpnStatus = serde_json::from_str(raw).unwrap();
         assert!(st.is_running());
-        assert_eq!(st.proxy_addr(), "127.0.0.1:10808");
-        assert!(st.system_proxy);
+        assert_eq!(st.proxy_addr(), "127.0.0.1:10809");
+        assert_eq!(st.system_proxy, "set");
+        assert_eq!(st.exit.as_ref().unwrap().city, "Sydney");
     }
 
     #[test]
