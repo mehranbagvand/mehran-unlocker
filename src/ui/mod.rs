@@ -868,17 +868,13 @@ fn sidebar_nav_item(
 ) {
     let selected = *current == target;
     let fill = if selected {
-        Color32::from_rgb(17, 45, 66)
+        Color32::from_rgb(20, 26, 37)
     } else {
         Color32::from_rgb(15, 20, 29)
     };
-    let border = if selected {
-        egui::Stroke::new(1.0, Color32::from_rgb(14, 116, 144))
-    } else {
-        egui::Stroke::new(1.0, Color32::TRANSPARENT)
-    };
+    let border = egui::Stroke::new(1.0, Color32::TRANSPARENT);
     let text_col = if selected {
-        Color32::from_rgb(240, 249, 255)
+        Color32::from_rgb(56, 189, 248)
     } else {
         Color32::from_rgb(148, 163, 184)
     };
