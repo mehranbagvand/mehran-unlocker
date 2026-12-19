@@ -85,10 +85,57 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         let card_clip = ui.max_rect().expand(20.0);
 
         ui.vertical_centered(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 12.0);
+
+            // Resolve actual connected location (exit -> proxy -> selection)
+            let connected_cc = state
+                .vpn_status
+                .as_ref()
+                .map(|s| {
+                    if let Some(ex) = &s.exit {
+                        if !ex.country_code.is_empty() {
+                            return ex.country_code.clone();
+                        }
+                    }
+                    if !s.proxy.country_code.is_empty() {
+                        return s.proxy.country_code.clone();
+                    }
+                    s.selection.clone()
+                })
+                .unwrap_or_default();
+
+            let quota_text = format_account_quota(state, lang);
+
+            // Top centered status pills: Account Quota + Unlocker + Flag
+            centered_row(ui, "hero_top_pills", |ui| {
+                pill(
+                    ui,
+                    &format!("{}: {}", tr(lang, "quota_label"), quota_text),
+                    Color32::from_rgb(24, 34, 52),
+                    Color32::from_rgb(125, 211, 252),
+                );
+                if unlocker_up {
+                    pill(
+                        ui,
+                        tr(lang, "unlocker_active"),
+                        Color32::from_rgb(16, 78, 60),
+                        Color32::from_rgb(110, 231, 183),
+                    );
+                } else {
+                    pill(
+                        ui,
+                        tr(lang, "unlocker_inactive"),
+                        Color32::from_rgb(68, 52, 24),
+                        Color32::from_rgb(253, 224, 71),
+                    );
+                }
+                if !connected_cc.is_empty() {
+                    state.flags.show(ui, &connected_cc, egui::vec2(26.0, 18.0));
+                }
+            });
 
             // Large Solid Power Orb with Radiating Concentric Ripple Rings
-            let size = egui::vec2(144.0, 144.0);
+            let size = egui::vec2(148.0, 148.0);
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
             let hovered = response.hovered() && !busy;
 
@@ -105,13 +152,12 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             let painter = ui.painter().with_clip_rect(card_clip);
             let center = rect.center();
 
-            // Radiating concentric ripple rings
             for (r, alpha) in [
-                (70.0, 95u8),
-                (92.0, 55),
-                (118.0, 32),
-                (148.0, 18),
-                (182.0, 10),
+                (72.0, 95u8),
+                (94.0, 55),
+                (120.0, 32),
+                (150.0, 18),
+                (184.0, 10),
             ] {
                 painter.circle_stroke(
                     center,
@@ -128,10 +174,9 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 );
             }
 
-            // Soft glow behind the solid orb
             painter.circle_filled(
                 center,
-                64.0,
+                66.0,
                 Color32::from_rgba_unmultiplied(
                     orb_color.r(),
                     orb_color.g(),
@@ -139,9 +184,8 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     if hovered { 48 } else { 30 },
                 ),
             );
-            painter.circle_filled(center, 55.0, orb_color);
+            painter.circle_filled(center, 56.0, orb_color);
 
-            // Crisp pure-white power icon inside the solid orb
             let icon_stroke = Stroke::new(3.6, Color32::WHITE);
             painter.circle_stroke(center + egui::vec2(0.0, 3.0), 15.0, icon_stroke);
             painter.line_segment(
@@ -178,26 +222,9 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             ui.label(
                 RichText::new(orb_caption)
                     .family(title_font())
-                    .size(21.0)
+                    .size(22.0)
                     .color(orb_color),
             );
-
-            // Resolve actual connected location (exit -> proxy -> selection)
-            let connected_cc = state
-                .vpn_status
-                .as_ref()
-                .map(|s| {
-                    if let Some(ex) = &s.exit {
-                        if !ex.country_code.is_empty() {
-                            return ex.country_code.clone();
-                        }
-                    }
-                    if !s.proxy.country_code.is_empty() {
-                        return s.proxy.country_code.clone();
-                    }
-                    s.selection.clone()
-                })
-                .unwrap_or_default();
 
             let loc_val = state
                 .vpn_status
@@ -228,29 +255,6 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 })
                 .unwrap_or_else(|| "-".to_string());
 
-            // Unlocker badge + connected location flag centered below Power Orb
-            centered_row(ui, "hero_badge_row", |ui| {
-                if unlocker_up {
-                    pill(
-                        ui,
-                        tr(lang, "unlocker_active"),
-                        Color32::from_rgb(16, 78, 60),
-                        Color32::from_rgb(110, 231, 183),
-                    );
-                } else {
-                    pill(
-                        ui,
-                        tr(lang, "unlocker_inactive"),
-                        Color32::from_rgb(68, 52, 24),
-                        Color32::from_rgb(253, 224, 71),
-                    );
-                }
-                if !connected_cc.is_empty() {
-                    state.flags.show(ui, &connected_cc, egui::vec2(26.0, 18.0));
-                }
-            });
-
-            // Minimal single-line summary centered
             let ip_val = state
                 .vpn_status
                 .as_ref()
@@ -285,27 +289,48 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 }
             });
 
-            // Network Mode + inline Unlock toggles centered
+            if vpn_up {
+                if let Some(traffic_str) = format_session_traffic(state) {
+                    centered_row(ui, "hero_traffic_row", |ui| {
+                        pill(
+                            ui,
+                            &format!("{}: {}", tr(lang, "traffic_label"), traffic_str),
+                            Color32::from_rgb(22, 30, 44),
+                            Color32::from_rgb(148, 163, 184),
+                        );
+                    });
+                }
+            }
+
+            // Segmented Network Mode Container (borderless pill bar)
             let mut mode_changed = false;
             centered_row(ui, "hero_mode_row", |ui| {
-                mode_changed |= compact_mode_pill(
-                    ui,
-                    &mut state.network_mode,
-                    NetworkMode::LocalProxyOnly,
-                    tr(lang, "mode_local"),
-                );
-                mode_changed |= compact_mode_pill(
-                    ui,
-                    &mut state.network_mode,
-                    NetworkMode::Tun,
-                    tr(lang, "mode_tun"),
-                );
-                mode_changed |= compact_mode_pill(
-                    ui,
-                    &mut state.network_mode,
-                    NetworkMode::SystemProxy,
-                    tr(lang, "mode_sys_proxy"),
-                );
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(14, 19, 28))
+                    .corner_radius(10.0)
+                    .inner_margin(4.0)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            mode_changed |= compact_mode_pill(
+                                ui,
+                                &mut state.network_mode,
+                                NetworkMode::LocalProxyOnly,
+                                tr(lang, "mode_local"),
+                            );
+                            mode_changed |= compact_mode_pill(
+                                ui,
+                                &mut state.network_mode,
+                                NetworkMode::Tun,
+                                tr(lang, "mode_tun"),
+                            );
+                            mode_changed |= compact_mode_pill(
+                                ui,
+                                &mut state.network_mode,
+                                NetworkMode::SystemProxy,
+                                tr(lang, "mode_sys_proxy"),
+                            );
+                        });
+                    });
             });
             if mode_changed && vpn_up && !busy {
                 state.start_switch_mode(state.network_mode);
@@ -598,6 +623,44 @@ fn render_location_row(
     if row_res.clicked() {
         state.auto_location = false;
         state.selected_location = loc.code.clone();
+    }
+}
+
+fn format_account_quota(state: &AppState, lang: Lang) -> String {
+    let Some(st) = &state.vpn_status else {
+        return "-".to_string();
+    };
+    let acc = &st.active_account;
+    let unlimited = acc
+        .get("usage")
+        .and_then(|u| u.get("unlimited"))
+        .and_then(|b| b.as_bool())
+        .unwrap_or(false);
+    if unlimited {
+        return tr(lang, "quota_unlimited").to_string();
+    }
+    if let Some(pct) = acc.get("used_percent").and_then(|v| v.as_u64()) {
+        return format!("{pct}%");
+    }
+    "-".to_string()
+}
+
+fn format_session_traffic(state: &AppState) -> Option<String> {
+    let tr = state.vpn_status.as_ref()?.traffic.as_ref()?;
+    let up = tr.get("up").and_then(|v| v.as_u64()).unwrap_or(0);
+    let down = tr.get("down").and_then(|v| v.as_u64()).unwrap_or(0);
+    Some(format!("↓ {}  ↑ {}", fmt_bytes(down), fmt_bytes(up)))
+}
+
+fn fmt_bytes(b: u64) -> String {
+    if b >= 1_073_741_824 {
+        format!("{:.2} GB", b as f64 / 1_073_741_824.0)
+    } else if b >= 1_048_576 {
+        format!("{:.1} MB", b as f64 / 1_048_576.0)
+    } else if b >= 1024 {
+        format!("{} KB", b / 1024)
+    } else {
+        format!("{b} B")
     }
 }
 
