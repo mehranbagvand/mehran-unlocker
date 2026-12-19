@@ -1,6 +1,6 @@
 use eframe::egui::{self, Color32, RichText, Stroke};
 
-use crate::i18n::{tr, with_rtl_layout, Lang};
+use crate::i18n::{title_font, tr, with_rtl_layout, Lang};
 use crate::orchestrator::{ConnectParams, NetworkMode};
 use crate::ui::AppState;
 
@@ -131,7 +131,15 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     } else {
                         Color32::from_rgb(241, 245, 249)
                     };
-                    ui.label(RichText::new(headline).size(20.0).strong().color(headline_col));
+                    if let Some(st) = &state.vpn_status {
+                        state.flags.show(ui, &st.selection, egui::vec2(28.0, 20.0));
+                    }
+                    ui.label(
+                        RichText::new(headline)
+                            .family(title_font())
+                            .size(21.0)
+                            .color(headline_col),
+                    );
 
                     ui.add_space(8.0);
                     if unlocker_up {
@@ -284,8 +292,8 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(tr(lang, "location_title"))
-                    .size(16.0)
-                    .strong()
+                    .family(title_font())
+                    .size(17.0)
                     .color(Color32::from_rgb(241, 245, 249)),
             );
             if !state.locations.is_empty() {
@@ -392,19 +400,21 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                egui::Frame::new()
-                                    .fill(Color32::from_rgb(30, 41, 59))
-                                    .corner_radius(6.0)
-                                    .inner_margin(egui::Margin::symmetric(7, 3))
-                                    .show(ui, |ui| {
-                                        ui.label(
-                                            RichText::new(&loc.code)
-                                                .size(11.5)
-                                                .strong()
-                                                .color(Color32::from_rgb(56, 189, 248)),
-                                        );
-                                    });
-                                ui.add_space(4.0);
+                                if !state.flags.show(ui, &loc.code, egui::vec2(24.0, 17.0)) {
+                                    egui::Frame::new()
+                                        .fill(Color32::from_rgb(30, 41, 59))
+                                        .corner_radius(6.0)
+                                        .inner_margin(egui::Margin::symmetric(7, 3))
+                                        .show(ui, |ui| {
+                                            ui.label(
+                                                RichText::new(&loc.code)
+                                                    .size(11.5)
+                                                    .strong()
+                                                    .color(Color32::from_rgb(56, 189, 248)),
+                                            );
+                                        });
+                                }
+                                ui.add_space(6.0);
                                 ui.label(
                                     RichText::new(format!("{} — {}", loc.name, loc.city))
                                         .size(13.0)
@@ -414,10 +424,20 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         if selected {
-                                            ui.label(
-                                                RichText::new("✓")
-                                                    .strong()
-                                                    .color(Color32::from_rgb(56, 189, 248)),
+                                            let (cr, _) = ui.allocate_exact_size(
+                                                egui::vec2(14.0, 14.0),
+                                                egui::Sense::hover(),
+                                            );
+                                            let c = cr.center();
+                                            let p = ui.painter();
+                                            let st = Stroke::new(2.0, Color32::from_rgb(56, 189, 248));
+                                            p.line_segment(
+                                                [egui::pos2(c.x - 4.5, c.y), egui::pos2(c.x - 1.0, c.y + 3.5)],
+                                                st,
+                                            );
+                                            p.line_segment(
+                                                [egui::pos2(c.x - 1.0, c.y + 3.5), egui::pos2(c.x + 5.0, c.y - 3.5)],
+                                                st,
                                             );
                                         }
                                         if let Some(ms) = loc.latency() {
@@ -457,8 +477,8 @@ fn render_mode_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(tr(lang, "mode_title"))
-                .size(16.0)
-                .strong()
+                .family(title_font())
+                .size(17.0)
                 .color(Color32::from_rgb(241, 245, 249)),
         );
         ui.add_space(10.0);

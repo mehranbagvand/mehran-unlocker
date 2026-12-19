@@ -1,6 +1,6 @@
 use eframe::egui::{self, Color32, RichText, Stroke};
 
-use crate::i18n::{tr, with_rtl_layout, Lang};
+use crate::i18n::{title_font, tr, with_rtl_layout, Lang};
 use crate::ui::AppState;
 
 pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
@@ -37,8 +37,8 @@ fn render_network_settings_card(ui: &mut egui::Ui, state: &mut AppState, lang: L
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(tr(lang, "vpn_net_title"))
-                    .size(15.5)
-                    .strong()
+                    .family(title_font())
+                    .size(17.0)
                     .color(Color32::from_rgb(226, 232, 240)),
             );
             if ui.button(tr(lang, "btn_refresh")).clicked() {
@@ -119,8 +119,8 @@ fn render_warp_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(tr(lang, "warp_title"))
-                .size(15.5)
-                .strong()
+                .family(title_font())
+                .size(17.0)
                 .color(Color32::from_rgb(226, 232, 240)),
         );
         ui.add_space(6.0);
@@ -150,8 +150,8 @@ fn render_routing_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(tr(lang, "routing_title"))
-                .size(15.5)
-                .strong()
+                .family(title_font())
+                .size(17.0)
                 .color(Color32::from_rgb(226, 232, 240)),
         );
         ui.add_space(6.0);
@@ -174,8 +174,8 @@ fn render_accounts_card(ui: &mut egui::Ui, state: &AppState, lang: Lang) {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(tr(lang, "accounts_title"))
-                .size(15.5)
-                .strong()
+                .family(title_font())
+                .size(17.0)
                 .color(Color32::from_rgb(226, 232, 240)),
         );
         ui.add_space(6.0);
@@ -199,8 +199,8 @@ fn render_tun_programs_card(ui: &mut egui::Ui, state: &AppState, lang: Lang) {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(tr(lang, "tun_title"))
-                .size(15.5)
-                .strong()
+                .family(title_font())
+                .size(17.0)
                 .color(Color32::from_rgb(226, 232, 240)),
         );
         ui.add_space(4.0);
@@ -225,8 +225,8 @@ fn render_logs_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(tr(lang, "logs_title"))
-                    .size(15.5)
-                    .strong()
+                    .family(title_font())
+                    .size(17.0)
                     .color(Color32::from_rgb(226, 232, 240)),
             );
             if ui.button(tr(lang, "btn_test_dns")).clicked() {

@@ -197,6 +197,10 @@ pub fn tr(lang: Lang, key: &'static str) -> &'static str {
     }
 }
 
+pub fn title_font() -> egui::FontFamily {
+    egui::FontFamily::Name("btitr".into())
+}
+
 pub fn with_rtl_layout<R>(
     ui: &mut egui::Ui,
     lang: Lang,

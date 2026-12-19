@@ -1,7 +1,7 @@
 use ag_unlocker::ops::{Cap, Cmd};
 use eframe::egui::{self, Color32, RichText, Stroke};
 
-use crate::i18n::{tr, with_rtl_layout, Lang};
+use crate::i18n::{title_font, tr, with_rtl_layout, Lang};
 use crate::ui::AppState;
 
 pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
@@ -16,8 +16,8 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     ui.set_width(ui.available_width());
                     ui.label(
                         RichText::new(tr(lang, "classic_title"))
-                            .size(15.5)
-                            .strong()
+                            .family(title_font())
+                            .size(17.0)
                             .color(Color32::from_rgb(226, 232, 240)),
                     );
                     ui.add_space(8.0);

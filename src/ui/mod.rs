@@ -12,7 +12,8 @@ use ag_unlocker::settings::Settings;
 use eframe::egui::{self, Color32, RichText};
 use serde_json::Value;
 
-use crate::i18n::{tr, Lang};
+use crate::flags::FlagCache;
+use crate::i18n::{title_font, tr, Lang};
 use crate::orchestrator::{
     spawn_connect_and_unlock, spawn_disconnect, ConnectParams, NetworkMode, OrchestratorEvent,
 };
@@ -114,10 +115,12 @@ pub struct AppState {
     pub orchestrator_progress: Option<String>,
     pub last_error: Option<String>,
     pub last_poll: Instant,
+    pub flags: FlagCache,
 }
 
 impl AppState {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        egui_extras::install_image_loaders(&cc.egui_ctx);
         install_fonts(&cc.egui_ctx);
         apply_dark_visuals(&cc.egui_ctx);
 
@@ -167,6 +170,7 @@ impl AppState {
             orchestrator_progress: None,
             last_error: None,
             last_poll: Instant::now() - Duration::from_secs(10),
+            flags: FlagCache::default(),
         };
         state.refresh_vpn_all();
         state
@@ -434,8 +438,14 @@ impl eframe::App for AppState {
             .map(|s| s.is_running())
             .unwrap_or(false);
 
-        egui::Panel::left("sidebar")
-            .exact_size(230.0)
+        let sidebar_panel = if lang.is_rtl() {
+            egui::Panel::right("sidebar")
+        } else {
+            egui::Panel::left("sidebar")
+        };
+
+        sidebar_panel
+            .exact_size(236.0)
             .resizable(false)
             .frame(
                 egui::Frame::new()
@@ -447,26 +457,26 @@ impl eframe::App for AppState {
                 // Brand Header
                 ui.horizontal(|ui| {
                     let (badge_rect, _) =
-                        ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
+                        ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::hover());
                     let p = ui.painter();
-                    p.rect_filled(badge_rect, 9.0, Color32::from_rgb(14, 116, 144));
+                    p.rect_filled(badge_rect, 10.0, Color32::from_rgb(14, 116, 144));
                     p.circle_stroke(
                         badge_rect.center(),
-                        9.0,
+                        10.0,
                         egui::Stroke::new(2.0, Color32::from_rgb(186, 230, 253)),
                     );
                     p.circle_filled(
                         badge_rect.center(),
-                        3.0,
+                        3.5,
                         Color32::from_rgb(56, 189, 248),
                     );
 
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new(tr(lang, "app_title"))
-                                .size(17.5)
-                                .strong()
+                                .family(title_font())
+                                .size(19.0)
                                 .color(Color32::from_rgb(241, 245, 249)),
                         );
                         ui.label(
@@ -481,29 +491,32 @@ impl eframe::App for AppState {
                 ui.separator();
                 ui.add_space(12.0);
 
-                // Vertical Navigation Items
+                // Vertical Navigation Items with crisp vector icons
                 sidebar_nav_item(
                     ui,
                     &mut self.tab,
                     ActiveTab::ProxyUnlock,
-                    "◉",
+                    NavIcon::Shield,
                     tr(lang, "tab_proxy_unlock"),
+                    lang.is_rtl(),
                 );
                 ui.add_space(6.0);
                 sidebar_nav_item(
                     ui,
                     &mut self.tab,
                     ActiveTab::VpnSettings,
-                    "⚙",
+                    NavIcon::Sliders,
                     tr(lang, "tab_vpn_settings"),
+                    lang.is_rtl(),
                 );
                 ui.add_space(6.0);
                 sidebar_nav_item(
                     ui,
                     &mut self.tab,
                     ActiveTab::ClassicUnlocker,
-                    "◈",
+                    NavIcon::Key,
                     tr(lang, "tab_classic"),
+                    lang.is_rtl(),
                 );
 
                 // Push bottom controls to footer of sidebar
@@ -581,23 +594,85 @@ impl eframe::App for AppState {
     }
 }
 
+#[derive(Clone, Copy)]
+enum NavIcon {
+    Shield,
+    Sliders,
+    Key,
+}
+
+fn draw_nav_icon(painter: &egui::Painter, center: egui::Pos2, icon: NavIcon, color: Color32) {
+    let stroke = egui::Stroke::new(1.7, color);
+    match icon {
+        NavIcon::Shield => {
+            let pts = vec![
+                egui::pos2(center.x, center.y - 7.0),
+                egui::pos2(center.x + 6.0, center.y - 4.5),
+                egui::pos2(center.x + 5.0, center.y + 2.5),
+                egui::pos2(center.x, center.y + 7.0),
+                egui::pos2(center.x - 5.0, center.y + 2.5),
+                egui::pos2(center.x - 6.0, center.y - 4.5),
+            ];
+            painter.add(egui::Shape::closed_line(pts, stroke));
+            painter.circle_filled(center, 2.0, color);
+        }
+        NavIcon::Sliders => {
+            for (dy, knob_x) in [(-4.5, -2.5), (0.0, 2.5), (4.5, -1.5)] {
+                painter.line_segment(
+                    [
+                        egui::pos2(center.x - 6.5, center.y + dy),
+                        egui::pos2(center.x + 6.5, center.y + dy),
+                    ],
+                    stroke,
+                );
+                painter.circle_filled(egui::pos2(center.x + knob_x, center.y + dy), 2.2, color);
+            }
+        }
+        NavIcon::Key => {
+            painter.circle_stroke(egui::pos2(center.x - 3.5, center.y), 3.5, stroke);
+            painter.line_segment(
+                [
+                    egui::pos2(center.x, center.y),
+                    egui::pos2(center.x + 7.0, center.y),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(center.x + 4.5, center.y),
+                    egui::pos2(center.x + 4.5, center.y + 3.0),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(center.x + 7.0, center.y),
+                    egui::pos2(center.x + 7.0, center.y + 3.0),
+                ],
+                stroke,
+            );
+        }
+    }
+}
+
 fn sidebar_nav_item(
     ui: &mut egui::Ui,
     current: &mut ActiveTab,
     target: ActiveTab,
-    icon: &str,
+    icon: NavIcon,
     label: &str,
+    rtl: bool,
 ) {
     let selected = *current == target;
     let fill = if selected {
         Color32::from_rgb(17, 45, 66)
     } else {
-        Color32::TRANSPARENT
+        Color32::from_rgb(15, 20, 29)
     };
     let border = if selected {
         egui::Stroke::new(1.0, Color32::from_rgb(14, 116, 144))
     } else {
-        egui::Stroke::NONE
+        egui::Stroke::new(1.0, Color32::TRANSPARENT)
     };
     let text_col = if selected {
         Color32::from_rgb(240, 249, 255)
@@ -610,29 +685,52 @@ fn sidebar_nav_item(
         Color32::from_rgb(100, 116, 139)
     };
 
-    let btn = egui::Button::new(
-        RichText::new(format!("{icon}   {label}"))
-            .size(14.0)
-            .strong()
-            .color(text_col),
-    )
-    .fill(fill)
-    .stroke(border)
-    .corner_radius(10.0)
-    .min_size(egui::vec2(ui.available_width(), 40.0));
+    let desired = egui::vec2(ui.available_width(), 42.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
+    let bg = if resp.hovered() && !selected {
+        Color32::from_rgb(22, 29, 41)
+    } else {
+        fill
+    };
+    ui.painter().rect(rect, 10.0, bg, border, egui::StrokeKind::Inside);
 
-    let resp = ui.add(btn);
     if selected {
-        let r = resp.rect;
+        let bar_x = if rtl { rect.right() - 5.5 } else { rect.left() + 2.0 };
         ui.painter().rect_filled(
             egui::Rect::from_min_size(
-                egui::pos2(r.left() + 2.0, r.top() + 8.0),
-                egui::vec2(3.5, r.height() - 16.0),
+                egui::pos2(bar_x, rect.top() + 8.0),
+                egui::vec2(3.5, rect.height() - 16.0),
             ),
             2.0,
             icon_col,
         );
     }
+
+    let icon_center = if rtl {
+        egui::pos2(rect.right() - 22.0, rect.center().y)
+    } else {
+        egui::pos2(rect.left() + 22.0, rect.center().y)
+    };
+    draw_nav_icon(ui.painter(), icon_center, icon, icon_col);
+
+    let text_pos = if rtl {
+        egui::pos2(rect.right() - 40.0, rect.center().y)
+    } else {
+        egui::pos2(rect.left() + 40.0, rect.center().y)
+    };
+    let align = if rtl {
+        egui::Align2::RIGHT_CENTER
+    } else {
+        egui::Align2::LEFT_CENTER
+    };
+    ui.painter().text(
+        text_pos,
+        align,
+        label,
+        egui::FontId::proportional(13.5),
+        text_col,
+    );
+
     if resp.clicked() {
         *current = target;
     }
@@ -693,26 +791,40 @@ fn apply_dark_visuals(ctx: &egui::Context) {
 
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    let candidates = [
-        "/usr/share/fonts/truetype/vazirmatn/Vazirmatn-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-        "/usr/share/fonts/opentype/noto/NotoSansArabic-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ];
-    for path in candidates {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts.font_data.insert(
-                "persian_fallback".to_string(),
-                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
-            );
-            fonts
-                .families
-                .entry(egui::FontFamily::Proportional)
-                .or_default()
-                .insert(0, "persian_fallback".to_string());
-            break;
-        }
-    }
+
+    fonts.font_data.insert(
+        "iransans".to_string(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../../assets/fonts/IRANSansX.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "btitr".to_string(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../../assets/fonts/BTitrBold.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "notosans".to_string(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../../assets/fonts/NotoSans.ttf"
+        ))),
+    );
+
+    // Body text: IRANSansX primary + NotoSans fallback
+    let prop = fonts.families.entry(egui::FontFamily::Proportional).or_default();
+    prop.insert(0, "notosans".to_string());
+    prop.insert(0, "iransans".to_string());
+
+    // Titles: B Titr Bold primary + IRANSansX + NotoSans fallback
+    fonts.families.insert(
+        egui::FontFamily::Name("btitr".into()),
+        vec![
+            "btitr".to_string(),
+            "iransans".to_string(),
+            "notosans".to_string(),
+        ],
+    );
+
     ctx.set_fonts(fonts);
 }

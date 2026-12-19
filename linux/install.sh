@@ -20,6 +20,11 @@ chmod +x "$INSTALL_DIR/mehran_unlocker"
 cp -a "$ROOT_DIR/upstream/vpn-core/core/"* "$INSTALL_DIR/core/"
 chmod +x "$INSTALL_DIR/core/"*
 
+if [[ -d "$ROOT_DIR/upstream/vpn-core/assets/flags" ]]; then
+  mkdir -p "$INSTALL_DIR/assets/flags"
+  cp -a "$ROOT_DIR/upstream/vpn-core/assets/flags/"* "$INSTALL_DIR/assets/flags/"
+fi
+
 if [[ -f "$ROOT_DIR/upstream/unlocker/linux/icon.png" ]]; then
   cp -f "$ROOT_DIR/upstream/unlocker/linux/icon.png" "$INSTALL_DIR/icon.png"
 fi

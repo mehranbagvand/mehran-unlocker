@@ -1,3 +1,4 @@
+mod flags;
 mod i18n;
 mod orchestrator;
 mod ui;
