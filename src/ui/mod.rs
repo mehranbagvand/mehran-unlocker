@@ -612,11 +612,6 @@ impl eframe::App for AppState {
         ui.ctx().request_repaint_after(Duration::from_millis(200));
 
         let lang = self.lang;
-        let vpn_up = self
-            .vpn_status
-            .as_ref()
-            .map(|s| s.is_running())
-            .unwrap_or(false);
 
         let sidebar_panel = if lang.is_rtl() {
             egui::Panel::right("sidebar")
@@ -744,42 +739,7 @@ impl eframe::App for AppState {
                     if ui.add(lang_btn).clicked() {
                         self.lang = self.lang.toggle();
                     }
-
                     ui.add_space(6.0);
-                    egui::Frame::new()
-                        .fill(Color32::from_rgb(18, 24, 34))
-                        .stroke(egui::Stroke::new(1.0, Color32::from_rgb(32, 42, 58)))
-                        .corner_radius(14.0)
-                        .inner_margin(egui::Margin::symmetric(10, 4))
-                        .show(ui, |ui| {
-                            let status_layout = if rtl {
-                                egui::Layout::right_to_left(egui::Align::Center)
-                            } else {
-                                egui::Layout::left_to_right(egui::Align::Center)
-                            };
-                            ui.with_layout(status_layout, |ui| {
-                                let dot_col = if vpn_up {
-                                    Color32::from_rgb(16, 185, 129)
-                                } else {
-                                    Color32::from_rgb(148, 163, 184)
-                                };
-                                let (dot_rect, _) = ui.allocate_exact_size(
-                                    egui::vec2(8.0, 8.0),
-                                    egui::Sense::hover(),
-                                );
-                                ui.painter().circle_filled(dot_rect.center(), 3.5, dot_col);
-                                ui.label(
-                                    RichText::new(if vpn_up {
-                                        tr(lang, "vpn_connected")
-                                    } else {
-                                        tr(lang, "vpn_ready")
-                                    })
-                                    .size(11.0)
-                                    .color(Color32::from_rgb(203, 213, 225)),
-                                );
-                            });
-                        });
-                    ui.add_space(4.0);
                 });
             });
 

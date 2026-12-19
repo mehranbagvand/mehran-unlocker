@@ -14,6 +14,19 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     });
 }
 
+/// Horizontal row centered within its parent `vertical_centered` container.
+fn centered_row(ui: &mut egui::Ui, rtl: bool, add_contents: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new().show(ui, |ui| {
+        if rtl {
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), add_contents);
+            });
+        } else {
+            ui.horizontal(add_contents);
+        }
+    });
+}
+
 /// Horizontal row bounded to content height (never stretches vertically in RTL).
 fn rtl_row<R>(ui: &mut egui::Ui, rtl: bool, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.horizontal(|ui| {
@@ -150,28 +163,11 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 }
             }
 
-            // Headline + Unlocker Badge centered below Power Orb
-            let headline = if vpn_up {
-                tr(lang, "vpn_connected")
-            } else {
-                tr(lang, "vpn_ready")
-            };
-            let headline_col = if vpn_up {
-                Color32::from_rgb(110, 231, 183)
-            } else {
-                Color32::from_rgb(241, 245, 249)
-            };
-            ui.horizontal(|ui| {
-                ui.add_space((ui.available_width() - 260.0).max(0.0) * 0.5);
+            // Unlocker badge + active flag centered below Power Orb (headline removed)
+            centered_row(ui, rtl, |ui| {
                 if let Some(st) = &state.vpn_status {
                     state.flags.show(ui, &st.selection, egui::vec2(26.0, 18.0));
                 }
-                ui.label(
-                    RichText::new(headline)
-                        .family(title_font())
-                        .size(22.0)
-                        .color(headline_col),
-                );
                 if unlocker_up {
                     pill(
                         ui,
@@ -189,7 +185,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 }
             });
 
-            // Minimal single-line summary
+            // Minimal single-line summary centered
             let loc_val = state
                 .vpn_status
                 .as_ref()
@@ -215,7 +211,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 .map(|s| s.proxy_addr())
                 .unwrap_or_else(|| "127.0.0.1:10808".to_string());
 
-            rtl_row(ui, rtl, |ui| {
+            centered_row(ui, rtl, |ui| {
                 minimal_stat(ui, tr(lang, "active_location"), &loc_val);
                 ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
                 minimal_stat(ui, tr(lang, "exit_ip"), &ip_val);
@@ -223,8 +219,8 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 minimal_stat(ui, tr(lang, "proxy_port"), &proxy_val);
             });
 
-            // Network Mode + inline Unlock toggles below
-            rtl_row(ui, rtl, |ui| {
+            // Network Mode + inline Unlock toggles centered
+            centered_row(ui, rtl, |ui| {
                 compact_mode_pill(
                     ui,
                     &mut state.network_mode,
@@ -245,7 +241,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 );
             });
 
-            rtl_row(ui, rtl, |ui| {
+            centered_row(ui, rtl, |ui| {
                 ui.checkbox(
                     &mut state.enable_sign_in_unlock,
                     RichText::new(tr(lang, "opt_signin_unlock"))
@@ -262,7 +258,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             });
 
             if busy {
-                rtl_row(ui, rtl, |ui| {
+                centered_row(ui, rtl, |ui| {
                     ui.spinner();
                     if let Some(step) = &state.orchestrator_progress {
                         ui.label(
