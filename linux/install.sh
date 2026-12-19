@@ -25,7 +25,9 @@ if [[ -d "$ROOT_DIR/upstream/vpn-core/assets/flags" ]]; then
   cp -a "$ROOT_DIR/upstream/vpn-core/assets/flags/"* "$INSTALL_DIR/assets/flags/"
 fi
 
-if [[ -f "$ROOT_DIR/upstream/unlocker/linux/icon.png" ]]; then
+if [[ -f "$ROOT_DIR/assets/icon.png" ]]; then
+  cp -f "$ROOT_DIR/assets/icon.png" "$INSTALL_DIR/icon.png"
+elif [[ -f "$ROOT_DIR/upstream/unlocker/linux/icon.png" ]]; then
   cp -f "$ROOT_DIR/upstream/unlocker/linux/icon.png" "$INSTALL_DIR/icon.png"
 fi
 

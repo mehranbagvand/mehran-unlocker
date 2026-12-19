@@ -454,25 +454,30 @@ impl eframe::App for AppState {
                     .inner_margin(egui::Margin::symmetric(14, 18)),
             )
             .show(ui, |ui| {
+                let rtl = lang.is_rtl();
+                let header_layout = if rtl {
+                    egui::Layout::right_to_left(egui::Align::Center)
+                } else {
+                    egui::Layout::left_to_right(egui::Align::Center)
+                };
                 // Brand Header
-                ui.horizontal(|ui| {
-                    let (badge_rect, _) =
-                        ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::hover());
-                    let p = ui.painter();
-                    p.rect_filled(badge_rect, 10.0, Color32::from_rgb(14, 116, 144));
-                    p.circle_stroke(
-                        badge_rect.center(),
-                        10.0,
-                        egui::Stroke::new(2.0, Color32::from_rgb(186, 230, 253)),
-                    );
-                    p.circle_filled(
-                        badge_rect.center(),
-                        3.5,
-                        Color32::from_rgb(56, 189, 248),
+                ui.with_layout(header_layout, |ui| {
+                    ui.add(
+                        egui::Image::from_bytes(
+                            "bytes://app_icon.png",
+                            include_bytes!("../../assets/icon.png"),
+                        )
+                        .fit_to_exact_size(egui::vec2(42.0, 42.0))
+                        .corner_radius(10.0),
                     );
 
                     ui.add_space(6.0);
-                    ui.vertical(|ui| {
+                    let text_align = if rtl {
+                        egui::Align::RIGHT
+                    } else {
+                        egui::Align::LEFT
+                    };
+                    ui.with_layout(egui::Layout::top_down(text_align), |ui| {
                         ui.label(
                             RichText::new(tr(lang, "app_title"))
                                 .family(title_font())
@@ -520,7 +525,12 @@ impl eframe::App for AppState {
                 );
 
                 // Push bottom controls to footer of sidebar
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                let bottom_align = if rtl {
+                    egui::Align::RIGHT
+                } else {
+                    egui::Align::LEFT
+                };
+                ui.with_layout(egui::Layout::bottom_up(bottom_align), |ui| {
                     ui.label(
                         RichText::new(tr(lang, "author_footer"))
                             .size(11.0)
@@ -550,7 +560,12 @@ impl eframe::App for AppState {
                         .inner_margin(egui::Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
+                            let status_layout = if rtl {
+                                egui::Layout::right_to_left(egui::Align::Center)
+                            } else {
+                                egui::Layout::left_to_right(egui::Align::Center)
+                            };
+                            ui.with_layout(status_layout, |ui| {
                                 let dot_col = if vpn_up {
                                     Color32::from_rgb(16, 185, 129)
                                 } else {
