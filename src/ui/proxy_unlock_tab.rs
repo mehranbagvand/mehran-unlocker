@@ -70,236 +70,212 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
 
     card_frame(border_accent).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal_top(|ui| {
-            let draw_power = |ui: &mut egui::Ui, state: &mut AppState| {
-                let size = egui::vec2(128.0, 128.0);
-                let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-                let hovered = response.hovered() && !busy;
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
 
-                let (ring_col, outer_glow, inner_glow, fill_col) = if busy {
-                    (
-                        Color32::from_rgb(56, 189, 248),
-                        Color32::from_rgba_unmultiplied(56, 189, 248, 28),
-                        Color32::from_rgba_unmultiplied(56, 189, 248, 52),
-                        Color32::from_rgb(18, 32, 52),
-                    )
-                } else if vpn_up {
-                    (
-                        Color32::from_rgb(16, 185, 129),
-                        Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 52 } else { 28 }),
-                        Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 88 } else { 52 }),
-                        Color32::from_rgb(10, 46, 37),
-                    )
-                } else {
-                    (
-                        Color32::from_rgb(56, 189, 248),
-                        Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 46 } else { 22 }),
-                        Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 76 } else { 38 }),
-                        Color32::from_rgb(16, 26, 42),
-                    )
-                };
+            // Power Orb centered at the top
+            let size = egui::vec2(124.0, 124.0);
+            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+            let hovered = response.hovered() && !busy;
 
-                let painter = ui.painter();
-                let center = rect.center();
-                // Outer ambient halo
-                painter.circle_filled(center, 61.0, outer_glow);
-                // Secondary orbital ring
-                painter.circle_stroke(
-                    center,
-                    54.0,
-                    Stroke::new(
-                        1.4,
-                        Color32::from_rgba_unmultiplied(
-                            ring_col.r(),
-                            ring_col.g(),
-                            ring_col.b(),
-                            90,
-                        ),
-                    ),
-                );
-                // Inner glow + glossy orb
-                painter.circle_filled(center, 48.0, inner_glow);
-                painter.circle_filled(center, 43.0, fill_col);
-                painter.circle_stroke(center, 43.0, Stroke::new(2.8, ring_col));
-
-                // Power icon shifted slightly up + status caption inside orb
-                let icon_c = center - egui::vec2(0.0, 7.0);
-                painter.circle_stroke(icon_c + egui::vec2(0.0, 2.0), 12.0, Stroke::new(2.6, ring_col));
-                painter.line_segment(
-                    [icon_c - egui::vec2(0.0, 14.0), icon_c - egui::vec2(0.0, 1.5)],
-                    Stroke::new(3.0, ring_col),
-                );
-                let orb_text = if vpn_up {
-                    tr(lang, "orb_connected")
-                } else {
-                    tr(lang, "orb_connect")
-                };
-                painter.text(
-                    center + egui::vec2(0.0, 21.0),
-                    egui::Align2::CENTER_CENTER,
-                    orb_text,
-                    egui::FontId::proportional(11.0),
-                    ring_col,
-                );
-
-                if response.clicked() && !busy {
-                    if !vpn_up {
-                        let params = ConnectParams {
-                            auto_location: state.auto_location,
-                            location_code: state.selected_location.clone(),
-                            mode: state.network_mode,
-                            enable_unlocker_proxy: state.enable_unlocker_proxy,
-                            enable_sign_in_unlock: state.enable_sign_in_unlock,
-                        };
-                        state.start_connect_and_unlock(params);
-                    } else {
-                        state.start_disconnect(false);
-                    }
-                }
+            let (ring_col, outer_glow, inner_glow, fill_col) = if busy {
+                (
+                    Color32::from_rgb(56, 189, 248),
+                    Color32::from_rgba_unmultiplied(56, 189, 248, 28),
+                    Color32::from_rgba_unmultiplied(56, 189, 248, 52),
+                    Color32::from_rgb(18, 32, 52),
+                )
+            } else if vpn_up {
+                (
+                    Color32::from_rgb(16, 185, 129),
+                    Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 52 } else { 28 }),
+                    Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 88 } else { 52 }),
+                    Color32::from_rgb(10, 46, 37),
+                )
+            } else {
+                (
+                    Color32::from_rgb(56, 189, 248),
+                    Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 46 } else { 22 }),
+                    Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 76 } else { 38 }),
+                    Color32::from_rgb(16, 26, 42),
+                )
             };
 
-            if !rtl {
-                draw_power(ui, state);
-                ui.add_space(12.0);
+            let painter = ui.painter();
+            let center = rect.center();
+            painter.circle_filled(center, 59.0, outer_glow);
+            painter.circle_stroke(
+                center,
+                52.0,
+                Stroke::new(
+                    1.4,
+                    Color32::from_rgba_unmultiplied(ring_col.r(), ring_col.g(), ring_col.b(), 90),
+                ),
+            );
+            painter.circle_filled(center, 46.0, inner_glow);
+            painter.circle_filled(center, 41.0, fill_col);
+            painter.circle_stroke(center, 41.0, Stroke::new(2.8, ring_col));
+
+            let icon_c = center - egui::vec2(0.0, 7.0);
+            painter.circle_stroke(icon_c + egui::vec2(0.0, 2.0), 12.0, Stroke::new(2.6, ring_col));
+            painter.line_segment(
+                [icon_c - egui::vec2(0.0, 14.0), icon_c - egui::vec2(0.0, 1.5)],
+                Stroke::new(3.0, ring_col),
+            );
+            let orb_text = if vpn_up {
+                tr(lang, "orb_connected")
+            } else {
+                tr(lang, "orb_connect")
+            };
+            painter.text(
+                center + egui::vec2(0.0, 20.0),
+                egui::Align2::CENTER_CENTER,
+                orb_text,
+                egui::FontId::proportional(11.0),
+                ring_col,
+            );
+
+            if response.clicked() && !busy {
+                if !vpn_up {
+                    let params = ConnectParams {
+                        auto_location: state.auto_location,
+                        location_code: state.selected_location.clone(),
+                        mode: state.network_mode,
+                        enable_unlocker_proxy: state.enable_unlocker_proxy,
+                        enable_sign_in_unlock: state.enable_sign_in_unlock,
+                    };
+                    state.start_connect_and_unlock(params);
+                } else {
+                    state.start_disconnect(false);
+                }
             }
 
-            let col_align = if rtl { Align::RIGHT } else { Align::LEFT };
-            let info_w = (ui.available_width() - if rtl { 148.0 } else { 0.0 }).max(260.0);
-            ui.allocate_ui_with_layout(egui::vec2(info_w, 0.0), Layout::top_down(col_align), |ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
-
-                // Minimal Headline + Unlocker Badge
-                rtl_row(ui, rtl, |ui| {
-                    let headline = if vpn_up {
-                        tr(lang, "vpn_connected")
-                    } else {
-                        tr(lang, "vpn_ready")
-                    };
-                    let headline_col = if vpn_up {
-                        Color32::from_rgb(110, 231, 183)
-                    } else {
-                        Color32::from_rgb(241, 245, 249)
-                    };
-                    if let Some(st) = &state.vpn_status {
-                        state.flags.show(ui, &st.selection, egui::vec2(26.0, 18.0));
-                    }
-                    ui.label(
-                        RichText::new(headline)
-                            .family(title_font())
-                            .size(22.0)
-                            .color(headline_col),
-                    );
-                    ui.add_space(6.0);
-                    if unlocker_up {
-                        pill(
-                            ui,
-                            tr(lang, "unlocker_active"),
-                            Color32::from_rgb(16, 78, 60),
-                            Color32::from_rgb(110, 231, 183),
-                        );
-                    } else {
-                        pill(
-                            ui,
-                            tr(lang, "unlocker_inactive"),
-                            Color32::from_rgb(68, 52, 24),
-                            Color32::from_rgb(253, 224, 71),
-                        );
-                    }
-                });
-
-                // Minimal single-line summary instead of 4 heavy boxes
-                let loc_val = state
-                    .vpn_status
-                    .as_ref()
-                    .map(|s| {
-                        if !s.selection_name.is_empty() {
-                            format!("{} ({})", s.selection_name, s.selection)
-                        } else if !s.selection.is_empty() {
-                            s.selection.clone()
-                        } else {
-                            "-".to_string()
-                        }
-                    })
-                    .unwrap_or_else(|| "-".to_string());
-                let ip_val = state
-                    .vpn_status
-                    .as_ref()
-                    .and_then(|s| s.exit.as_ref())
-                    .map(|e| if e.ipv4.is_empty() { "-".to_string() } else { e.ipv4.clone() })
-                    .unwrap_or_else(|| "-".to_string());
-                let proxy_val = state
-                    .vpn_status
-                    .as_ref()
-                    .map(|s| s.proxy_addr())
-                    .unwrap_or_else(|| "127.0.0.1:10808".to_string());
-
-                rtl_row(ui, rtl, |ui| {
-                    minimal_stat(ui, tr(lang, "active_location"), &loc_val);
-                    ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
-                    minimal_stat(ui, tr(lang, "exit_ip"), &ip_val);
-                    ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
-                    minimal_stat(ui, tr(lang, "proxy_port"), &proxy_val);
-                });
-
-                // Minimal segmented Network Mode + inline Unlock toggles
-                rtl_row(ui, rtl, |ui| {
-                    compact_mode_pill(
-                        ui,
-                        &mut state.network_mode,
-                        NetworkMode::SystemProxy,
-                        tr(lang, "mode_sys_proxy"),
-                    );
-                    compact_mode_pill(
-                        ui,
-                        &mut state.network_mode,
-                        NetworkMode::Tun,
-                        tr(lang, "mode_tun"),
-                    );
-                    compact_mode_pill(
-                        ui,
-                        &mut state.network_mode,
-                        NetworkMode::LocalProxyOnly,
-                        tr(lang, "mode_local"),
-                    );
-                });
-
-                rtl_row(ui, rtl, |ui| {
-                    ui.checkbox(
-                        &mut state.enable_sign_in_unlock,
-                        RichText::new(tr(lang, "opt_signin_unlock"))
-                            .size(12.0)
-                            .color(Color32::from_rgb(203, 213, 225)),
-                    );
-                    ui.add_space(12.0);
-                    ui.checkbox(
-                        &mut state.enable_unlocker_proxy,
-                        RichText::new(tr(lang, "opt_bind_proxy"))
-                            .size(12.0)
-                            .color(Color32::from_rgb(203, 213, 225)),
-                    );
-                });
-
-                if busy {
-                    rtl_row(ui, rtl, |ui| {
-                        ui.spinner();
-                        if let Some(step) = &state.orchestrator_progress {
-                            ui.label(
-                                RichText::new(tr(lang, step_key(step)))
-                                    .size(12.5)
-                                    .color(Color32::from_rgb(96, 165, 250)),
-                            );
-                        }
-                    });
+            // Headline + Unlocker Badge centered below Power Orb
+            let headline = if vpn_up {
+                tr(lang, "vpn_connected")
+            } else {
+                tr(lang, "vpn_ready")
+            };
+            let headline_col = if vpn_up {
+                Color32::from_rgb(110, 231, 183)
+            } else {
+                Color32::from_rgb(241, 245, 249)
+            };
+            ui.horizontal(|ui| {
+                ui.add_space((ui.available_width() - 260.0).max(0.0) * 0.5);
+                if let Some(st) = &state.vpn_status {
+                    state.flags.show(ui, &st.selection, egui::vec2(26.0, 18.0));
                 }
-
-                if let Some(err) = &state.last_error {
-                    ui.label(RichText::new(err).size(12.0).color(Color32::from_rgb(248, 113, 113)));
+                ui.label(
+                    RichText::new(headline)
+                        .family(title_font())
+                        .size(22.0)
+                        .color(headline_col),
+                );
+                if unlocker_up {
+                    pill(
+                        ui,
+                        tr(lang, "unlocker_active"),
+                        Color32::from_rgb(16, 78, 60),
+                        Color32::from_rgb(110, 231, 183),
+                    );
+                } else {
+                    pill(
+                        ui,
+                        tr(lang, "unlocker_inactive"),
+                        Color32::from_rgb(68, 52, 24),
+                        Color32::from_rgb(253, 224, 71),
+                    );
                 }
             });
 
-            if rtl {
+            // Minimal single-line summary
+            let loc_val = state
+                .vpn_status
+                .as_ref()
+                .map(|s| {
+                    if !s.selection_name.is_empty() {
+                        format!("{} ({})", s.selection_name, s.selection)
+                    } else if !s.selection.is_empty() {
+                        s.selection.clone()
+                    } else {
+                        "-".to_string()
+                    }
+                })
+                .unwrap_or_else(|| "-".to_string());
+            let ip_val = state
+                .vpn_status
+                .as_ref()
+                .and_then(|s| s.exit.as_ref())
+                .map(|e| if e.ipv4.is_empty() { "-".to_string() } else { e.ipv4.clone() })
+                .unwrap_or_else(|| "-".to_string());
+            let proxy_val = state
+                .vpn_status
+                .as_ref()
+                .map(|s| s.proxy_addr())
+                .unwrap_or_else(|| "127.0.0.1:10808".to_string());
+
+            rtl_row(ui, rtl, |ui| {
+                minimal_stat(ui, tr(lang, "active_location"), &loc_val);
+                ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
+                minimal_stat(ui, tr(lang, "exit_ip"), &ip_val);
+                ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
+                minimal_stat(ui, tr(lang, "proxy_port"), &proxy_val);
+            });
+
+            // Network Mode + inline Unlock toggles below
+            rtl_row(ui, rtl, |ui| {
+                compact_mode_pill(
+                    ui,
+                    &mut state.network_mode,
+                    NetworkMode::SystemProxy,
+                    tr(lang, "mode_sys_proxy"),
+                );
+                compact_mode_pill(
+                    ui,
+                    &mut state.network_mode,
+                    NetworkMode::Tun,
+                    tr(lang, "mode_tun"),
+                );
+                compact_mode_pill(
+                    ui,
+                    &mut state.network_mode,
+                    NetworkMode::LocalProxyOnly,
+                    tr(lang, "mode_local"),
+                );
+            });
+
+            rtl_row(ui, rtl, |ui| {
+                ui.checkbox(
+                    &mut state.enable_sign_in_unlock,
+                    RichText::new(tr(lang, "opt_signin_unlock"))
+                        .size(12.0)
+                        .color(Color32::from_rgb(203, 213, 225)),
+                );
                 ui.add_space(12.0);
-                draw_power(ui, state);
+                ui.checkbox(
+                    &mut state.enable_unlocker_proxy,
+                    RichText::new(tr(lang, "opt_bind_proxy"))
+                        .size(12.0)
+                        .color(Color32::from_rgb(203, 213, 225)),
+                );
+            });
+
+            if busy {
+                rtl_row(ui, rtl, |ui| {
+                    ui.spinner();
+                    if let Some(step) = &state.orchestrator_progress {
+                        ui.label(
+                            RichText::new(tr(lang, step_key(step)))
+                                .size(12.5)
+                                .color(Color32::from_rgb(96, 165, 250)),
+                        );
+                    }
+                });
+            }
+
+            if let Some(err) = &state.last_error {
+                ui.label(RichText::new(err).size(12.0).color(Color32::from_rgb(248, 113, 113)));
             }
         });
     });
