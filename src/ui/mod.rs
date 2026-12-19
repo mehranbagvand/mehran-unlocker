@@ -428,70 +428,146 @@ impl eframe::App for AppState {
         ui.ctx().request_repaint_after(Duration::from_millis(200));
 
         let lang = self.lang;
-        egui::Panel::top("top_bar")
+        let vpn_up = self
+            .vpn_status
+            .as_ref()
+            .map(|s| s.is_running())
+            .unwrap_or(false);
+
+        egui::Panel::left("sidebar")
+            .exact_size(230.0)
+            .resizable(false)
             .frame(
                 egui::Frame::new()
-                    .fill(Color32::from_rgb(13, 17, 23))
-                    .stroke(egui::Stroke::new(1.0, Color32::from_rgb(30, 41, 59)))
-                    .inner_margin(egui::Margin::symmetric(18, 12)),
+                    .fill(Color32::from_rgb(12, 16, 23))
+                    .stroke(egui::Stroke::new(1.0, Color32::from_rgb(28, 37, 52)))
+                    .inner_margin(egui::Margin::symmetric(14, 18)),
             )
             .show(ui, |ui| {
+                // Brand Header
                 ui.horizontal(|ui| {
+                    let (badge_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
+                    let p = ui.painter();
+                    p.rect_filled(badge_rect, 9.0, Color32::from_rgb(14, 116, 144));
+                    p.circle_stroke(
+                        badge_rect.center(),
+                        9.0,
+                        egui::Stroke::new(2.0, Color32::from_rgb(186, 230, 253)),
+                    );
+                    p.circle_filled(
+                        badge_rect.center(),
+                        3.0,
+                        Color32::from_rgb(56, 189, 248),
+                    );
+
+                    ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new(tr(lang, "app_title"))
-                                .size(19.0)
+                                .size(17.5)
                                 .strong()
-                                .color(Color32::from_rgb(56, 189, 248)),
+                                .color(Color32::from_rgb(241, 245, 249)),
                         );
                         ui.label(
                             RichText::new(tr(lang, "app_subtitle"))
-                                .size(11.0)
-                                .color(Color32::from_rgb(148, 163, 184)),
+                                .size(10.5)
+                                .color(Color32::from_rgb(100, 116, 139)),
                         );
                     });
-                    ui.add_space(14.0);
-                    tab_pill(ui, &mut self.tab, ActiveTab::ProxyUnlock, tr(lang, "tab_proxy_unlock"));
-                    tab_pill(ui, &mut self.tab, ActiveTab::VpnSettings, tr(lang, "tab_vpn_settings"));
-                    tab_pill(ui, &mut self.tab, ActiveTab::ClassicUnlocker, tr(lang, "tab_classic"));
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let lang_btn = egui::Button::new(
-                            RichText::new(self.lang.label())
-                                .strong()
-                                .color(Color32::from_rgb(226, 232, 240)),
-                        )
-                        .fill(Color32::from_rgb(30, 41, 59))
-                        .corner_radius(8.0);
-                        if ui.add(lang_btn).clicked() {
-                            self.lang = self.lang.toggle();
-                        }
-                    });
                 });
-            });
 
-        egui::Panel::bottom("footer_bar")
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(13, 17, 23))
-                    .stroke(egui::Stroke::new(1.0, Color32::from_rgb(30, 41, 59)))
-                    .inner_margin(egui::Margin::symmetric(18, 8)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.add_space(18.0);
+                ui.separator();
+                ui.add_space(12.0);
+
+                // Vertical Navigation Items
+                sidebar_nav_item(
+                    ui,
+                    &mut self.tab,
+                    ActiveTab::ProxyUnlock,
+                    "◉",
+                    tr(lang, "tab_proxy_unlock"),
+                );
+                ui.add_space(6.0);
+                sidebar_nav_item(
+                    ui,
+                    &mut self.tab,
+                    ActiveTab::VpnSettings,
+                    "⚙",
+                    tr(lang, "tab_vpn_settings"),
+                );
+                ui.add_space(6.0);
+                sidebar_nav_item(
+                    ui,
+                    &mut self.tab,
+                    ActiveTab::ClassicUnlocker,
+                    "◈",
+                    tr(lang, "tab_classic"),
+                );
+
+                // Push bottom controls to footer of sidebar
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                     ui.label(
                         RichText::new(tr(lang, "author_footer"))
-                            .size(12.0)
-                            .color(Color32::from_rgb(148, 163, 184)),
+                            .size(11.0)
+                            .color(Color32::from_rgb(100, 116, 139)),
                     );
+                    ui.add_space(8.0);
+
+                    let lang_btn = egui::Button::new(
+                        RichText::new(tr(lang, "lang_switch"))
+                            .size(12.5)
+                            .strong()
+                            .color(Color32::from_rgb(226, 232, 240)),
+                    )
+                    .fill(Color32::from_rgb(22, 29, 41))
+                    .stroke(egui::Stroke::new(1.0, Color32::from_rgb(38, 49, 68)))
+                    .corner_radius(8.0)
+                    .min_size(egui::vec2(ui.available_width(), 34.0));
+                    if ui.add(lang_btn).clicked() {
+                        self.lang = self.lang.toggle();
+                    }
+
+                    ui.add_space(8.0);
+                    egui::Frame::new()
+                        .fill(Color32::from_rgb(18, 24, 34))
+                        .stroke(egui::Stroke::new(1.0, Color32::from_rgb(32, 42, 58)))
+                        .corner_radius(10.0)
+                        .inner_margin(egui::Margin::symmetric(10, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                let dot_col = if vpn_up {
+                                    Color32::from_rgb(16, 185, 129)
+                                } else {
+                                    Color32::from_rgb(148, 163, 184)
+                                };
+                                let (dot_rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(10.0, 10.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().circle_filled(dot_rect.center(), 4.5, dot_col);
+                                ui.label(
+                                    RichText::new(if vpn_up {
+                                        tr(lang, "vpn_connected")
+                                    } else {
+                                        tr(lang, "vpn_ready")
+                                    })
+                                    .size(12.0)
+                                    .color(Color32::from_rgb(203, 213, 225)),
+                                );
+                            });
+                        });
+                    ui.add_space(6.0);
                 });
             });
 
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(Color32::from_rgb(15, 20, 28))
-                    .inner_margin(16.0),
+                    .fill(Color32::from_rgb(14, 19, 27))
+                    .inner_margin(20.0),
             )
             .show(ui, |ui| match self.tab {
                 ActiveTab::ProxyUnlock => proxy_unlock_tab::render(ui, self, lang),
@@ -505,23 +581,59 @@ impl eframe::App for AppState {
     }
 }
 
-fn tab_pill(ui: &mut egui::Ui, current: &mut ActiveTab, target: ActiveTab, label: &str) {
+fn sidebar_nav_item(
+    ui: &mut egui::Ui,
+    current: &mut ActiveTab,
+    target: ActiveTab,
+    icon: &str,
+    label: &str,
+) {
     let selected = *current == target;
     let fill = if selected {
-        Color32::from_rgb(14, 116, 144)
+        Color32::from_rgb(17, 45, 66)
     } else {
-        Color32::from_rgb(24, 31, 43)
+        Color32::TRANSPARENT
+    };
+    let border = if selected {
+        egui::Stroke::new(1.0, Color32::from_rgb(14, 116, 144))
+    } else {
+        egui::Stroke::NONE
     };
     let text_col = if selected {
-        Color32::WHITE
+        Color32::from_rgb(240, 249, 255)
     } else {
         Color32::from_rgb(148, 163, 184)
     };
-    let btn = egui::Button::new(RichText::new(label).size(13.5).strong().color(text_col))
-        .fill(fill)
-        .corner_radius(8.0)
-        .min_size(egui::vec2(0.0, 32.0));
-    if ui.add(btn).clicked() {
+    let icon_col = if selected {
+        Color32::from_rgb(56, 189, 248)
+    } else {
+        Color32::from_rgb(100, 116, 139)
+    };
+
+    let btn = egui::Button::new(
+        RichText::new(format!("{icon}   {label}"))
+            .size(14.0)
+            .strong()
+            .color(text_col),
+    )
+    .fill(fill)
+    .stroke(border)
+    .corner_radius(10.0)
+    .min_size(egui::vec2(ui.available_width(), 40.0));
+
+    let resp = ui.add(btn);
+    if selected {
+        let r = resp.rect;
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(
+                egui::pos2(r.left() + 2.0, r.top() + 8.0),
+                egui::vec2(3.5, r.height() - 16.0),
+            ),
+            2.0,
+            icon_col,
+        );
+    }
+    if resp.clicked() {
         *current = target;
     }
 }

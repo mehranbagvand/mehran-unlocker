@@ -8,7 +8,7 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     with_rtl_layout(ui, lang, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             render_hero_card(ui, state, lang);
-            ui.add_space(12.0);
+            ui.add_space(14.0);
 
             ui.columns(2, |cols| {
                 render_location_card(&mut cols[0], state, lang);
@@ -18,19 +18,22 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     });
 }
 
-fn card_frame() -> egui::Frame {
+fn card_frame(accent: Option<Color32>) -> egui::Frame {
     egui::Frame::group(&egui::Style::default())
-        .fill(Color32::from_rgb(20, 26, 36))
-        .stroke(Stroke::new(1.0, Color32::from_rgb(38, 49, 68)))
-        .corner_radius(14.0)
-        .inner_margin(16.0)
+        .fill(Color32::from_rgb(18, 24, 34))
+        .stroke(Stroke::new(
+            1.0,
+            accent.unwrap_or_else(|| Color32::from_rgb(35, 46, 65)),
+        ))
+        .corner_radius(16.0)
+        .inner_margin(18.0)
 }
 
 fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) {
     egui::Frame::new()
         .fill(bg)
         .corner_radius(20.0)
-        .inner_margin(egui::Margin::symmetric(10, 4))
+        .inner_margin(egui::Margin::symmetric(11, 4))
         .show(ui, |ui| {
             ui.label(RichText::new(text).size(12.0).strong().color(fg));
         });
@@ -49,45 +52,54 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         .unwrap_or(false);
     let busy = state.orchestrator_rx.is_some();
 
-    card_frame().show(ui, |ui| {
+    let border_accent = if vpn_up {
+        Some(Color32::from_rgb(16, 120, 88))
+    } else {
+        None
+    };
+
+    card_frame(border_accent).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            // Circular Hero Power Ring Button
-            let size = egui::vec2(104.0, 104.0);
+            // Multi-ring Hero Power Button
+            let size = egui::vec2(124.0, 124.0);
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
             let hovered = response.hovered() && !busy;
 
-            let (ring_col, glow_col, fill_col) = if busy {
+            let (ring_col, outer_glow, inner_glow, fill_col) = if busy {
                 (
                     Color32::from_rgb(56, 189, 248),
-                    Color32::from_rgba_unmultiplied(56, 189, 248, 36),
-                    Color32::from_rgb(23, 37, 58),
+                    Color32::from_rgba_unmultiplied(56, 189, 248, 22),
+                    Color32::from_rgba_unmultiplied(56, 189, 248, 44),
+                    Color32::from_rgb(20, 34, 54),
                 )
             } else if vpn_up {
                 (
                     Color32::from_rgb(16, 185, 129),
-                    Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 64 } else { 36 }),
-                    Color32::from_rgb(13, 52, 43),
+                    Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 42 } else { 24 }),
+                    Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 75 } else { 46 }),
+                    Color32::from_rgb(12, 48, 39),
                 )
             } else {
                 (
                     Color32::from_rgb(56, 189, 248),
-                    Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 56 } else { 24 }),
-                    Color32::from_rgb(22, 32, 48),
+                    Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 38 } else { 18 }),
+                    Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 64 } else { 32 }),
+                    Color32::from_rgb(19, 30, 46),
                 )
             };
 
             let painter = ui.painter();
             let center = rect.center();
-            painter.circle_filled(center, 48.0, glow_col);
-            painter.circle_filled(center, 40.0, fill_col);
-            painter.circle_stroke(center, 40.0, Stroke::new(2.5, ring_col));
+            painter.circle_filled(center, 58.0, outer_glow);
+            painter.circle_filled(center, 49.0, inner_glow);
+            painter.circle_filled(center, 42.0, fill_col);
+            painter.circle_stroke(center, 42.0, Stroke::new(2.5, ring_col));
 
-            // Power symbol arc + vertical stem
-            painter.circle_stroke(center + egui::vec2(0.0, 2.0), 13.0, Stroke::new(2.6, ring_col));
+            painter.circle_stroke(center + egui::vec2(0.0, 2.5), 14.0, Stroke::new(2.8, ring_col));
             painter.line_segment(
-                [center - egui::vec2(0.0, 15.0), center - egui::vec2(0.0, 2.0)],
-                Stroke::new(3.0, ring_col),
+                [center - egui::vec2(0.0, 16.0), center - egui::vec2(0.0, 1.5)],
+                Stroke::new(3.2, ring_col),
             );
 
             if response.clicked() && !busy {
@@ -105,26 +117,23 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 }
             }
 
-            ui.add_space(14.0);
+            ui.add_space(18.0);
 
             ui.vertical(|ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if vpn_up {
-                        pill(
-                            ui,
-                            tr(lang, "vpn_connected"),
-                            Color32::from_rgb(16, 78, 60),
-                            Color32::from_rgb(110, 231, 183),
-                        );
+                    let headline = if vpn_up {
+                        tr(lang, "vpn_connected")
                     } else {
-                        pill(
-                            ui,
-                            tr(lang, "vpn_disconnected"),
-                            Color32::from_rgb(68, 28, 36),
-                            Color32::from_rgb(252, 165, 165),
-                        );
-                    }
+                        tr(lang, "vpn_ready")
+                    };
+                    let headline_col = if vpn_up {
+                        Color32::from_rgb(110, 231, 183)
+                    } else {
+                        Color32::from_rgb(241, 245, 249)
+                    };
+                    ui.label(RichText::new(headline).size(20.0).strong().color(headline_col));
 
+                    ui.add_space(8.0);
                     if unlocker_up {
                         pill(
                             ui,
@@ -142,33 +151,53 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     }
                 });
 
-                ui.add_space(8.0);
+                ui.add_space(10.0);
 
-                if let Some(st) = &state.vpn_status {
-                    let loc_display = if !st.selection_name.is_empty() {
-                        format!("{} ({})", st.selection_name, st.selection)
-                    } else {
-                        st.selection.clone()
-                    };
-                    ui.horizontal_wrapped(|ui| {
-                        info_chip(ui, tr(lang, "active_location"), &loc_display);
-                        info_chip(ui, tr(lang, "proxy_port"), &st.proxy_addr());
-                        info_chip(ui, tr(lang, "transport_label"), &st.proxy.transport);
-                        if !st.active_account.is_empty() {
-                            info_chip(ui, tr(lang, "account_label"), &st.active_account);
+                // 4 Metric Tiles
+                let loc_val = state
+                    .vpn_status
+                    .as_ref()
+                    .map(|s| {
+                        if !s.selection_name.is_empty() {
+                            format!("{} ({})", s.selection_name, s.selection)
+                        } else if !s.selection.is_empty() {
+                            s.selection.clone()
+                        } else {
+                            "-".to_string()
                         }
-                    });
-                    if let Some(exit) = &st.exit {
-                        if !exit.ipv4.is_empty() {
-                            ui.add_space(4.0);
-                            let exit_str =
-                                format!("{} — {}, {}", exit.ipv4, exit.country_name, exit.city);
-                            info_chip(ui, tr(lang, "exit_ip"), &exit_str);
+                    })
+                    .unwrap_or_else(|| "-".to_string());
+                let ip_val = state
+                    .vpn_status
+                    .as_ref()
+                    .and_then(|s| s.exit.as_ref())
+                    .map(|e| if e.ipv4.is_empty() { "-".to_string() } else { e.ipv4.clone() })
+                    .unwrap_or_else(|| "-".to_string());
+                let proxy_val = state
+                    .vpn_status
+                    .as_ref()
+                    .map(|s| s.proxy_addr())
+                    .unwrap_or_else(|| "127.0.0.1:10808".to_string());
+                let proto_val = state
+                    .vpn_status
+                    .as_ref()
+                    .map(|s| {
+                        if s.proxy.transport.is_empty() {
+                            "h2".to_string()
+                        } else {
+                            s.proxy.transport.to_uppercase()
                         }
-                    }
-                }
+                    })
+                    .unwrap_or_else(|| "H2".to_string());
 
-                ui.add_space(8.0);
+                ui.columns(4, |cols| {
+                    metric_tile(&mut cols[0], tr(lang, "active_location"), &loc_val);
+                    metric_tile(&mut cols[1], tr(lang, "exit_ip"), &ip_val);
+                    metric_tile(&mut cols[2], tr(lang, "proxy_port"), &proxy_val);
+                    metric_tile(&mut cols[3], tr(lang, "transport_label"), &proto_val);
+                });
+
+                ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     let btn_label = if busy {
                         tr(lang, "btn_connecting")
@@ -187,8 +216,8 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                             RichText::new(btn_label).size(14.5).strong().color(Color32::WHITE),
                         )
                         .fill(btn_fill)
-                        .corner_radius(8.0)
-                        .min_size(egui::vec2(170.0, 36.0));
+                        .corner_radius(10.0)
+                        .min_size(egui::vec2(190.0, 38.0));
                         if ui.add(btn).clicked() {
                             if !vpn_up {
                                 let params = ConnectParams {
@@ -206,6 +235,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     });
 
                     if busy {
+                        ui.add_space(6.0);
                         ui.spinner();
                         if let Some(step) = &state.orchestrator_progress {
                             ui.label(
@@ -217,7 +247,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 });
 
                 if let Some(err) = &state.last_error {
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                     ui.label(RichText::new(err).color(Color32::from_rgb(248, 113, 113)));
                 }
             });
@@ -225,41 +255,47 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     });
 }
 
-fn info_chip(ui: &mut egui::Ui, label: &str, value: &str) {
-    if value.trim().is_empty() {
-        return;
-    }
+fn metric_tile(ui: &mut egui::Ui, label: &str, value: &str) {
     egui::Frame::new()
-        .fill(Color32::from_rgb(28, 36, 50))
-        .corner_radius(6.0)
-        .inner_margin(egui::Margin::symmetric(8, 4))
+        .fill(Color32::from_rgb(24, 32, 46))
+        .stroke(Stroke::new(1.0, Color32::from_rgb(36, 48, 68)))
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("{label}:"))
-                        .size(11.5)
-                        .color(Color32::from_rgb(148, 163, 184)),
-                );
-                ui.label(
-                    RichText::new(value)
-                        .size(11.5)
-                        .strong()
-                        .color(Color32::from_rgb(226, 232, 240)),
-                );
-            });
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new(label)
+                    .size(11.0)
+                    .color(Color32::from_rgb(148, 163, 184)),
+            );
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(value)
+                    .size(13.0)
+                    .strong()
+                    .color(Color32::from_rgb(241, 245, 249)),
+            );
         });
 }
 
 fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
-    card_frame().show(ui, |ui| {
+    card_frame(None).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(tr(lang, "location_title"))
-                    .size(15.5)
+                    .size(16.0)
                     .strong()
-                    .color(Color32::from_rgb(226, 232, 240)),
+                    .color(Color32::from_rgb(241, 245, 249)),
             );
+            if !state.locations.is_empty() {
+                pill(
+                    ui,
+                    &format!("{} {}", state.locations.len(), tr(lang, "servers_count")),
+                    Color32::from_rgb(28, 38, 54),
+                    Color32::from_rgb(148, 163, 184),
+                );
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if state.pinging {
                     ui.spinner();
@@ -268,27 +304,58 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                             .size(12.0)
                             .color(Color32::from_rgb(96, 165, 250)),
                     );
-                } else if ui.button(tr(lang, "ping_servers")).clicked() {
-                    state.trigger_ping_locations();
+                } else {
+                    let pbtn = egui::Button::new(
+                        RichText::new(tr(lang, "ping_servers"))
+                            .size(12.5)
+                            .strong()
+                            .color(Color32::from_rgb(56, 189, 248)),
+                    )
+                    .fill(Color32::from_rgb(22, 34, 50))
+                    .stroke(Stroke::new(1.0, Color32::from_rgb(14, 116, 144)))
+                    .corner_radius(8.0);
+                    if ui.add(pbtn).clicked() {
+                        state.trigger_ping_locations();
+                    }
                 }
             });
         });
-        ui.add_space(6.0);
+        ui.add_space(8.0);
 
-        ui.checkbox(&mut state.auto_location, tr(lang, "auto_location"));
-        ui.add_space(6.0);
+        // Styled Auto-Location Card
+        egui::Frame::new()
+            .fill(if state.auto_location {
+                Color32::from_rgb(16, 48, 66)
+            } else {
+                Color32::from_rgb(24, 32, 46)
+            })
+            .stroke(Stroke::new(
+                1.0,
+                if state.auto_location {
+                    Color32::from_rgb(14, 116, 144)
+                } else {
+                    Color32::from_rgb(36, 48, 68)
+                },
+            ))
+            .corner_radius(10.0)
+            .inner_margin(egui::Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.checkbox(&mut state.auto_location, tr(lang, "auto_location"));
+            });
 
+        ui.add_space(8.0);
         ui.add(
             egui::TextEdit::singleline(&mut state.location_search)
                 .hint_text(tr(lang, "search_location"))
                 .desired_width(ui.available_width()),
         );
-        ui.add_space(6.0);
+        ui.add_space(8.0);
 
         let query = state.location_search.trim().to_lowercase();
         egui::ScrollArea::vertical()
             .id_salt("locations_list_scroll")
-            .max_height(250.0)
+            .max_height(265.0)
             .show(ui, |ui| {
                 if state.locations.is_empty() {
                     ui.label(
@@ -307,30 +374,52 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     }
                     let selected = !state.auto_location && state.selected_location == loc.code;
                     let fill = if selected {
-                        Color32::from_rgb(14, 116, 144)
+                        Color32::from_rgb(16, 56, 78)
                     } else {
-                        Color32::from_rgb(26, 34, 48)
+                        Color32::from_rgb(24, 32, 46)
+                    };
+                    let stroke = if selected {
+                        Stroke::new(1.0, Color32::from_rgb(56, 189, 248))
+                    } else {
+                        Stroke::new(1.0, Color32::from_rgb(33, 43, 60))
                     };
 
                     let row_res = egui::Frame::new()
                         .fill(fill)
-                        .corner_radius(8.0)
-                        .inner_margin(egui::Margin::symmetric(10, 7))
+                        .stroke(stroke)
+                        .corner_radius(10.0)
+                        .inner_margin(egui::Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(&loc.code)
-                                        .strong()
-                                        .color(Color32::from_rgb(56, 189, 248)),
-                                );
+                                egui::Frame::new()
+                                    .fill(Color32::from_rgb(30, 41, 59))
+                                    .corner_radius(6.0)
+                                    .inner_margin(egui::Margin::symmetric(7, 3))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new(&loc.code)
+                                                .size(11.5)
+                                                .strong()
+                                                .color(Color32::from_rgb(56, 189, 248)),
+                                        );
+                                    });
+                                ui.add_space(4.0);
                                 ui.label(
                                     RichText::new(format!("{} — {}", loc.name, loc.city))
-                                        .color(Color32::WHITE),
+                                        .size(13.0)
+                                        .color(Color32::from_rgb(241, 245, 249)),
                                 );
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
+                                        if selected {
+                                            ui.label(
+                                                RichText::new("✓")
+                                                    .strong()
+                                                    .color(Color32::from_rgb(56, 189, 248)),
+                                            );
+                                        }
                                         if let Some(ms) = loc.latency() {
                                             let pcol = if ms < 160 {
                                                 Color32::from_rgb(52, 211, 153)
@@ -357,51 +446,114 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                         state.auto_location = false;
                         state.selected_location = loc.code.clone();
                     }
-                    ui.add_space(4.0);
+                    ui.add_space(5.0);
                 }
             });
     });
 }
 
 fn render_mode_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
-    card_frame().show(ui, |ui| {
+    card_frame(None).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(tr(lang, "mode_title"))
-                .size(15.5)
+                .size(16.0)
                 .strong()
-                .color(Color32::from_rgb(226, 232, 240)),
+                .color(Color32::from_rgb(241, 245, 249)),
         );
         ui.add_space(10.0);
 
-        ui.horizontal_wrapped(|ui| {
-            mode_pill(ui, &mut state.network_mode, NetworkMode::SystemProxy, tr(lang, "mode_sys_proxy"));
-            mode_pill(ui, &mut state.network_mode, NetworkMode::Tun, tr(lang, "mode_tun"));
-            mode_pill(ui, &mut state.network_mode, NetworkMode::LocalProxyOnly, tr(lang, "mode_local"));
-        });
+        mode_option_card(
+            ui,
+            &mut state.network_mode,
+            NetworkMode::SystemProxy,
+            tr(lang, "mode_sys_proxy"),
+            tr(lang, "mode_sys_proxy_desc"),
+        );
+        ui.add_space(6.0);
+        mode_option_card(
+            ui,
+            &mut state.network_mode,
+            NetworkMode::Tun,
+            tr(lang, "mode_tun"),
+            tr(lang, "mode_tun_desc"),
+        );
+        ui.add_space(6.0);
+        mode_option_card(
+            ui,
+            &mut state.network_mode,
+            NetworkMode::LocalProxyOnly,
+            tr(lang, "mode_local"),
+            tr(lang, "mode_local_desc"),
+        );
 
         ui.add_space(14.0);
         ui.separator();
-        ui.add_space(8.0);
+        ui.add_space(10.0);
 
         ui.checkbox(&mut state.enable_sign_in_unlock, tr(lang, "opt_signin_unlock"));
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         ui.checkbox(&mut state.enable_unlocker_proxy, tr(lang, "opt_bind_proxy"));
     });
 }
 
-fn mode_pill(ui: &mut egui::Ui, current: &mut NetworkMode, target: NetworkMode, label: &str) {
+fn mode_option_card(
+    ui: &mut egui::Ui,
+    current: &mut NetworkMode,
+    target: NetworkMode,
+    title: &str,
+    desc: &str,
+) {
     let selected = *current == target;
     let fill = if selected {
-        Color32::from_rgb(14, 116, 144)
+        Color32::from_rgb(16, 56, 78)
     } else {
-        Color32::from_rgb(28, 36, 50)
+        Color32::from_rgb(24, 32, 46)
     };
-    let btn = egui::Button::new(RichText::new(label).size(13.0).strong().color(Color32::WHITE))
+    let stroke = if selected {
+        Stroke::new(1.2, Color32::from_rgb(56, 189, 248))
+    } else {
+        Stroke::new(1.0, Color32::from_rgb(36, 48, 68))
+    };
+
+    let resp = egui::Frame::new()
         .fill(fill)
-        .corner_radius(8.0)
-        .min_size(egui::vec2(0.0, 32.0));
-    if ui.add(btn).clicked() {
+        .stroke(stroke)
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let dot_col = if selected {
+                    Color32::from_rgb(56, 189, 248)
+                } else {
+                    Color32::from_rgb(71, 85, 105)
+                };
+                let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                ui.painter().circle_stroke(r.center(), 6.0, Stroke::new(1.8, dot_col));
+                if selected {
+                    ui.painter().circle_filled(r.center(), 3.2, dot_col);
+                }
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(title)
+                            .size(13.5)
+                            .strong()
+                            .color(Color32::from_rgb(241, 245, 249)),
+                    );
+                    ui.label(
+                        RichText::new(desc)
+                            .size(11.5)
+                            .color(Color32::from_rgb(148, 163, 184)),
+                    );
+                });
+            });
+        })
+        .response
+        .interact(egui::Sense::click());
+
+    if resp.clicked() {
         *current = target;
     }
 }
