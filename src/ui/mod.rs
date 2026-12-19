@@ -1341,9 +1341,9 @@ fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
 
     fonts.font_data.insert(
-        "iransans".to_string(),
+        "yekanbakh".to_string(),
         std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../../assets/fonts/IRANSansX.ttf"
+            "../../assets/fonts/YekanBakhFaNum-Regular.ttf"
         ))),
     );
     fonts.font_data.insert(
@@ -1359,17 +1359,17 @@ fn install_fonts(ctx: &egui::Context) {
         ))),
     );
 
-    // Body text: IRANSansX primary + NotoSans fallback
+    // Body text: Yekan Bakh FaNum primary + NotoSans fallback
     let prop = fonts.families.entry(egui::FontFamily::Proportional).or_default();
     prop.insert(0, "notosans".to_string());
-    prop.insert(0, "iransans".to_string());
+    prop.insert(0, "yekanbakh".to_string());
 
-    // Titles: B Titr Bold primary + IRANSansX + NotoSans fallback
+    // Titles: B Titr Bold primary + Yekan Bakh FaNum + NotoSans fallback
     fonts.families.insert(
         egui::FontFamily::Name("btitr".into()),
         vec![
             "btitr".to_string(),
-            "iransans".to_string(),
+            "yekanbakh".to_string(),
             "notosans".to_string(),
         ],
     );
