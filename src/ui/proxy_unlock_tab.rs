@@ -286,26 +286,30 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             });
 
             // Network Mode + inline Unlock toggles centered
+            let mut mode_changed = false;
             centered_row(ui, "hero_mode_row", |ui| {
-                compact_mode_pill(
+                mode_changed |= compact_mode_pill(
                     ui,
                     &mut state.network_mode,
                     NetworkMode::LocalProxyOnly,
                     tr(lang, "mode_local"),
                 );
-                compact_mode_pill(
+                mode_changed |= compact_mode_pill(
                     ui,
                     &mut state.network_mode,
                     NetworkMode::Tun,
                     tr(lang, "mode_tun"),
                 );
-                compact_mode_pill(
+                mode_changed |= compact_mode_pill(
                     ui,
                     &mut state.network_mode,
                     NetworkMode::SystemProxy,
                     tr(lang, "mode_sys_proxy"),
                 );
             });
+            if mode_changed && vpn_up && !busy {
+                state.start_switch_mode(state.network_mode);
+            }
 
             centered_row(ui, "hero_toggles_row", |ui| {
                 ui.checkbox(
@@ -349,7 +353,7 @@ fn compact_mode_pill(
     current: &mut NetworkMode,
     target: NetworkMode,
     label: &str,
-) {
+) -> bool {
     let selected = *current == target;
     let fill = if selected {
         Color32::from_rgb(14, 116, 144)
@@ -361,9 +365,11 @@ fn compact_mode_pill(
         .stroke(Stroke::NONE)
         .corner_radius(8.0)
         .min_size(egui::vec2(0.0, 28.0));
-    if ui.add(btn).clicked() {
+    if ui.add(btn).clicked() && !selected {
         *current = target;
+        return true;
     }
+    false
 }
 
 fn minimal_stat(ui: &mut egui::Ui, label: &str, value: &str) {

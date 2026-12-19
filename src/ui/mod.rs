@@ -16,7 +16,8 @@ use serde_json::Value;
 use crate::flags::FlagCache;
 use crate::i18n::{title_font, tr, Lang};
 use crate::orchestrator::{
-    spawn_connect_and_unlock, spawn_disconnect, ConnectParams, NetworkMode, OrchestratorEvent,
+    spawn_connect_and_unlock, spawn_disconnect, spawn_switch_mode, ConnectParams, NetworkMode,
+    OrchestratorEvent,
 };
 use crate::vpn_client::{
     AccountsResponse, LocationItem, RoutingInfo, TunProgram, VpnClient, VpnStatus, WarpInfo,
@@ -632,6 +633,11 @@ impl AppState {
             Arc::clone(&self.worker),
             disable_sign_in_unlock,
         ));
+    }
+
+    pub fn start_switch_mode(&mut self, mode: NetworkMode) {
+        self.last_error = None;
+        self.orchestrator_rx = Some(spawn_switch_mode(self.vpn_client.clone(), mode));
     }
 }
 
