@@ -2,16 +2,26 @@ use eframe::egui::{self, Align, Color32, Layout, RichText, Stroke};
 
 use crate::i18n::{title_font, tr, with_rtl_layout, Lang};
 use crate::orchestrator::{ConnectParams, NetworkMode};
-use crate::ui::AppState;
+use crate::ui::{ActiveTab, AppState};
 
 pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     with_rtl_layout(ui, lang, |ui| {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            render_hero_card(ui, state, lang);
-            ui.add_space(14.0);
-            render_location_card(ui, state, lang);
-        });
+        if state.show_locations_page {
+            render_locations_page(ui, state, lang);
+        } else {
+            render_hero_screen(ui, state, lang);
+        }
     });
+}
+
+fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) {
+    egui::Frame::new()
+        .fill(bg)
+        .corner_radius(20.0)
+        .inner_margin(egui::Margin::symmetric(11, 4))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(11.5).strong().color(fg));
+        });
 }
 
 /// Horizontal row centered to exact pixel width using `ui.horizontal` tight bounds.
@@ -36,7 +46,6 @@ fn centered_row(ui: &mut egui::Ui, salt: &str, add_contents: impl FnOnce(&mut eg
     });
 }
 
-/// Horizontal row bounded to content height (never stretches vertically in RTL).
 fn rtl_row<R>(ui: &mut egui::Ui, rtl: bool, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.horizontal(|ui| {
         if rtl {
@@ -49,25 +58,8 @@ fn rtl_row<R>(ui: &mut egui::Ui, rtl: bool, add_contents: impl FnOnce(&mut egui:
     .inner
 }
 
-fn card_frame(_accent: Option<Color32>) -> egui::Frame {
-    egui::Frame::group(&egui::Style::default())
-        .fill(Color32::from_rgb(18, 24, 34))
-        .stroke(Stroke::NONE)
-        .corner_radius(16.0)
-        .inner_margin(20.0)
-}
-
-fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) {
-    egui::Frame::new()
-        .fill(bg)
-        .corner_radius(20.0)
-        .inner_margin(egui::Margin::symmetric(11, 4))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.5).strong().color(fg));
-        });
-}
-
-fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
+fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
+    let rtl = lang.is_rtl();
     let vpn_up = state
         .vpn_status
         .as_ref()
@@ -80,84 +72,56 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         .unwrap_or(false);
     let busy = state.orchestrator_rx.is_some();
 
-    let hero_resp = card_frame(None).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        let card_clip = ui.max_rect().expand(20.0);
+    let connected_cc = resolve_connected_cc(state);
+    let loc_display = resolve_location_display(state, &connected_cc, lang);
+    let loc_ping = resolve_location_ping(state, &connected_cc);
+    let quota_text = format_account_quota(state, lang);
+
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        let canvas_clip = ui.max_rect();
+        ui.add_space(10.0);
 
         ui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 12.0);
 
-            // Resolve actual connected location (exit -> proxy -> selection)
-            let connected_cc = state
-                .vpn_status
-                .as_ref()
-                .map(|s| {
-                    if let Some(ex) = &s.exit {
-                        if !ex.country_code.is_empty() {
-                            return ex.country_code.clone();
-                        }
-                    }
-                    if !s.proxy.country_code.is_empty() {
-                        return s.proxy.country_code.clone();
-                    }
-                    s.selection.clone()
-                })
-                .unwrap_or_default();
-
-            let quota_text = format_account_quota(state, lang);
-
-            // Top centered status pills: Account Quota + Unlocker + Flag
-            centered_row(ui, "hero_top_pills", |ui| {
-                pill(
-                    ui,
-                    &format!("{}: {}", tr(lang, "quota_label"), quota_text),
-                    Color32::from_rgb(24, 34, 52),
-                    Color32::from_rgb(125, 211, 252),
-                );
-                if unlocker_up {
-                    pill(
-                        ui,
-                        tr(lang, "unlocker_active"),
-                        Color32::from_rgb(16, 78, 60),
-                        Color32::from_rgb(110, 231, 183),
-                    );
-                } else {
-                    pill(
-                        ui,
-                        tr(lang, "unlocker_inactive"),
-                        Color32::from_rgb(68, 52, 24),
-                        Color32::from_rgb(253, 224, 71),
-                    );
-                }
-                if !connected_cc.is_empty() {
-                    state.flags.show(ui, &connected_cc, egui::vec2(26.0, 18.0));
-                }
-            });
-
-            // Large Solid Power Orb with Radiating Concentric Ripple Rings
-            let size = egui::vec2(148.0, 148.0);
+            // Power Orb inspired by ArmanVPN
+            let size = egui::vec2(156.0, 156.0);
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
             let hovered = response.hovered() && !busy;
 
-            let orb_color = if vpn_up {
-                Color32::from_rgb(62, 232, 181)
+            let (orb_fill, icon_col, ring_rgb) = if vpn_up {
+                (
+                    Color32::from_rgb(62, 232, 181),
+                    Color32::WHITE,
+                    Color32::from_rgb(62, 232, 181),
+                )
             } else if busy {
-                Color32::from_rgb(96, 165, 250)
-            } else if hovered {
-                Color32::from_rgb(76, 201, 248)
+                (
+                    Color32::from_rgb(56, 132, 214),
+                    Color32::WHITE,
+                    Color32::from_rgb(96, 165, 250),
+                )
             } else {
-                Color32::from_rgb(56, 189, 248)
+                (
+                    if hovered {
+                        Color32::from_rgb(46, 54, 82)
+                    } else {
+                        Color32::from_rgb(37, 44, 68)
+                    },
+                    Color32::from_rgb(168, 178, 209),
+                    Color32::from_rgb(86, 98, 145),
+                )
             };
 
-            let painter = ui.painter().with_clip_rect(card_clip);
+            let painter = ui.painter().with_clip_rect(canvas_clip);
             let center = rect.center();
 
             for (r, alpha) in [
-                (72.0, 95u8),
-                (94.0, 55),
-                (120.0, 32),
-                (150.0, 18),
-                (184.0, 10),
+                (82.0, if vpn_up { 85u8 } else { 42 }),
+                (108.0, if vpn_up { 50 } else { 28 }),
+                (138.0, if vpn_up { 30 } else { 18 }),
+                (172.0, if vpn_up { 18 } else { 11 }),
+                (210.0, if vpn_up { 10 } else { 6 }),
             ] {
                 painter.circle_stroke(
                     center,
@@ -165,31 +129,33 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     Stroke::new(
                         1.1,
                         Color32::from_rgba_unmultiplied(
-                            orb_color.r(),
-                            orb_color.g(),
-                            orb_color.b(),
+                            ring_rgb.r(),
+                            ring_rgb.g(),
+                            ring_rgb.b(),
                             alpha,
                         ),
                     ),
                 );
             }
 
-            painter.circle_filled(
-                center,
-                66.0,
-                Color32::from_rgba_unmultiplied(
-                    orb_color.r(),
-                    orb_color.g(),
-                    orb_color.b(),
-                    if hovered { 48 } else { 30 },
-                ),
-            );
-            painter.circle_filled(center, 56.0, orb_color);
+            if vpn_up || busy {
+                painter.circle_filled(
+                    center,
+                    70.0,
+                    Color32::from_rgba_unmultiplied(
+                        ring_rgb.r(),
+                        ring_rgb.g(),
+                        ring_rgb.b(),
+                        if hovered { 48 } else { 28 },
+                    ),
+                );
+            }
+            painter.circle_filled(center, 60.0, orb_fill);
 
-            let icon_stroke = Stroke::new(3.6, Color32::WHITE);
-            painter.circle_stroke(center + egui::vec2(0.0, 3.0), 15.0, icon_stroke);
+            let icon_stroke = Stroke::new(3.8, icon_col);
+            painter.circle_stroke(center + egui::vec2(0.0, 3.0), 16.0, icon_stroke);
             painter.line_segment(
-                [center - egui::vec2(0.0, 17.0), center - egui::vec2(0.0, 1.0)],
+                [center - egui::vec2(0.0, 18.0), center - egui::vec2(0.0, 1.0)],
                 icon_stroke,
             );
 
@@ -219,138 +185,49 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             } else {
                 tr(lang, "orb_connect")
             };
+            let caption_col = if vpn_up {
+                Color32::from_rgb(62, 232, 181)
+            } else {
+                Color32::WHITE
+            };
             ui.label(
                 RichText::new(orb_caption)
                     .family(title_font())
-                    .size(22.0)
-                    .color(orb_color),
+                    .size(26.0)
+                    .color(caption_col),
             );
 
-            let loc_val = state
-                .vpn_status
-                .as_ref()
-                .map(|s| {
-                    let country = s
-                        .exit
-                        .as_ref()
-                        .map(|e| e.country_name.as_str())
-                        .filter(|x| !x.is_empty())
-                        .or_else(|| {
-                            Some(s.proxy.country_name.as_str()).filter(|x| !x.is_empty())
-                        })
-                        .or_else(|| Some(s.selection_name.as_str()).filter(|x| !x.is_empty()));
-                    let city = s
-                        .exit
-                        .as_ref()
-                        .map(|e| e.city.as_str())
-                        .filter(|x| !x.is_empty())
-                        .or_else(|| Some(s.proxy.city_name.as_str()).filter(|x| !x.is_empty()));
-                    match (country, city) {
-                        (Some(c), Some(ct)) if ct != c => format!("{c} — {ct} ({connected_cc})"),
-                        (Some(c), _) if !connected_cc.is_empty() => format!("{c} ({connected_cc})"),
-                        (Some(c), _) => c.to_string(),
-                        _ if !s.selection.is_empty() => s.selection.clone(),
-                        _ => "-".to_string(),
-                    }
-                })
-                .unwrap_or_else(|| "-".to_string());
-
-            let ip_val = state
-                .vpn_status
-                .as_ref()
-                .and_then(|s| s.exit.as_ref())
-                .map(|e| if e.ipv4.is_empty() { "-".to_string() } else { e.ipv4.clone() })
-                .unwrap_or_else(|| "-".to_string());
-            let proxy_val = state
-                .vpn_status
-                .as_ref()
-                .map(|s| s.proxy_addr())
-                .unwrap_or_else(|| crate::vpn_process::VPN_PROXY_ADDR.to_string());
-            let net_val = state
-                .vpn_status
-                .as_ref()
-                .and_then(|s| s.exit.as_ref())
-                .map(|e| e.network.clone())
-                .unwrap_or_default();
-
-            centered_row(ui, "hero_stats_row", |ui| {
-                minimal_stat(ui, tr(lang, "proxy_port"), &proxy_val);
-                ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
-                minimal_stat(ui, tr(lang, "exit_ip"), &ip_val);
-                ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
-                minimal_stat(ui, tr(lang, "active_location"), &loc_val);
-                if vpn_up && !net_val.is_empty() {
-                    ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
-                    ui.label(
-                        RichText::new(&net_val)
-                            .size(12.0)
-                            .color(Color32::from_rgb(148, 163, 184)),
-                    );
-                }
-            });
-
             if vpn_up {
-                if let Some(traffic_str) = format_session_traffic(state) {
-                    centered_row(ui, "hero_traffic_row", |ui| {
-                        pill(
-                            ui,
-                            &format!("{}: {}", tr(lang, "traffic_label"), traffic_str),
-                            Color32::from_rgb(22, 30, 44),
-                            Color32::from_rgb(148, 163, 184),
-                        );
-                    });
-                }
-            }
-
-            // Segmented Network Mode Container (borderless pill bar)
-            let mut mode_changed = false;
-            centered_row(ui, "hero_mode_row", |ui| {
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(14, 19, 28))
-                    .corner_radius(10.0)
-                    .inner_margin(4.0)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            mode_changed |= compact_mode_pill(
-                                ui,
-                                &mut state.network_mode,
-                                NetworkMode::LocalProxyOnly,
-                                tr(lang, "mode_local"),
-                            );
-                            mode_changed |= compact_mode_pill(
-                                ui,
-                                &mut state.network_mode,
-                                NetworkMode::Tun,
-                                tr(lang, "mode_tun"),
-                            );
-                            mode_changed |= compact_mode_pill(
-                                ui,
-                                &mut state.network_mode,
-                                NetworkMode::SystemProxy,
-                                tr(lang, "mode_sys_proxy"),
-                            );
-                        });
-                    });
-            });
-            if mode_changed && vpn_up && !busy {
-                state.start_switch_mode(state.network_mode);
-            }
-
-            centered_row(ui, "hero_toggles_row", |ui| {
-                ui.checkbox(
-                    &mut state.enable_unlocker_proxy,
-                    RichText::new(tr(lang, "opt_bind_proxy"))
-                        .size(12.0)
-                        .color(Color32::from_rgb(203, 213, 225)),
+                let ip_val = state
+                    .vpn_status
+                    .as_ref()
+                    .and_then(|s| s.exit.as_ref())
+                    .map(|e| e.ipv4.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("-");
+                let proxy_val = state
+                    .vpn_status
+                    .as_ref()
+                    .map(|s| s.proxy_addr())
+                    .unwrap_or_else(|| crate::vpn_process::VPN_PROXY_ADDR.to_string());
+                let traffic = format_session_traffic(state).unwrap_or_default();
+                let sub = if traffic.is_empty() {
+                    format!("{ip_val}  •  {proxy_val}")
+                } else {
+                    format!("{ip_val}  •  {proxy_val}  •  {traffic}")
+                };
+                ui.label(
+                    RichText::new(sub)
+                        .size(12.5)
+                        .color(Color32::from_rgb(148, 163, 184)),
                 );
-                ui.add_space(12.0);
-                ui.checkbox(
-                    &mut state.enable_sign_in_unlock,
-                    RichText::new(tr(lang, "opt_signin_unlock"))
-                        .size(12.0)
-                        .color(Color32::from_rgb(203, 213, 225)),
+            } else {
+                ui.label(
+                    RichText::new(tr(lang, "click_to_connect"))
+                        .size(12.5)
+                        .color(Color32::from_rgb(148, 163, 184)),
                 );
-            });
+            }
 
             if busy {
                 centered_row(ui, "hero_busy_row", |ui| {
@@ -365,15 +242,132 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 });
             }
 
+            ui.add_space(4.0);
+
+            // Segmented Network Mode Pill Bar (matches reference screenshot)
+            let mut mode_changed = false;
+            centered_row(ui, "hero_mode_bar", |ui| {
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(24, 30, 46))
+                    .corner_radius(24.0)
+                    .inner_margin(egui::Margin::symmetric(6, 5))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            mode_changed |= mode_segment(
+                                ui,
+                                &mut state.network_mode,
+                                NetworkMode::Tun,
+                                tr(lang, "mode_tun"),
+                            );
+                            mode_changed |= mode_segment(
+                                ui,
+                                &mut state.network_mode,
+                                NetworkMode::SystemProxy,
+                                tr(lang, "mode_sys_proxy"),
+                            );
+                            mode_changed |= mode_segment(
+                                ui,
+                                &mut state.network_mode,
+                                NetworkMode::LocalProxyOnly,
+                                tr(lang, "mode_local"),
+                            );
+                        });
+                    });
+            });
+            if mode_changed && vpn_up && !busy {
+                state.start_switch_mode(state.network_mode);
+            }
+
+            let mode_desc = match state.network_mode {
+                NetworkMode::SystemProxy => tr(lang, "mode_sys_proxy_desc"),
+                NetworkMode::Tun => tr(lang, "mode_tun_desc"),
+                NetworkMode::LocalProxyOnly => tr(lang, "mode_local_desc"),
+            };
+            ui.label(
+                RichText::new(mode_desc)
+                    .size(12.0)
+                    .color(Color32::from_rgb(132, 146, 174)),
+            );
+
+            ui.add_space(10.0);
+
+            // Two Side-by-Side Rounded Cards: Location Picker & Account Quota
+            let card_w = ui.available_width().min(720.0);
+            ui.allocate_ui_with_layout(
+                egui::vec2(card_w, 0.0),
+                Layout::top_down(Align::Center),
+                |ui| {
+                    ui.columns(2, |cols| {
+                        if rtl {
+                            render_quota_card(&mut cols[0], state, &quota_text, lang, rtl);
+                            render_location_picker_card(
+                                &mut cols[1],
+                                state,
+                                &connected_cc,
+                                &loc_display,
+                                loc_ping,
+                                lang,
+                                rtl,
+                            );
+                        } else {
+                            render_location_picker_card(
+                                &mut cols[0],
+                                state,
+                                &connected_cc,
+                                &loc_display,
+                                loc_ping,
+                                lang,
+                                rtl,
+                            );
+                            render_quota_card(&mut cols[1], state, &quota_text, lang, rtl);
+                        }
+                    });
+                },
+            );
+
+            ui.add_space(6.0);
+
+            // Subtle Unlocker Toggles + Badge
+            centered_row(ui, "hero_unlocker_strip", |ui| {
+                if unlocker_up {
+                    pill(
+                        ui,
+                        tr(lang, "unlocker_active"),
+                        Color32::from_rgb(16, 78, 60),
+                        Color32::from_rgb(110, 231, 183),
+                    );
+                } else {
+                    pill(
+                        ui,
+                        tr(lang, "unlocker_inactive"),
+                        Color32::from_rgb(68, 52, 24),
+                        Color32::from_rgb(253, 224, 71),
+                    );
+                }
+                ui.add_space(8.0);
+                ui.checkbox(
+                    &mut state.enable_unlocker_proxy,
+                    RichText::new(tr(lang, "opt_bind_proxy"))
+                        .size(11.5)
+                        .color(Color32::from_rgb(160, 174, 192)),
+                );
+                ui.add_space(8.0);
+                ui.checkbox(
+                    &mut state.enable_sign_in_unlock,
+                    RichText::new(tr(lang, "opt_signin_unlock"))
+                        .size(11.5)
+                        .color(Color32::from_rgb(160, 174, 192)),
+                );
+            });
+
             if let Some(err) = &state.last_error {
                 ui.label(RichText::new(err).size(12.0).color(Color32::from_rgb(248, 113, 113)));
             }
         });
     });
-    let _ = hero_resp;
 }
 
-fn compact_mode_pill(
+fn mode_segment(
     ui: &mut egui::Ui,
     current: &mut NetworkMode,
     target: NetworkMode,
@@ -381,15 +375,20 @@ fn compact_mode_pill(
 ) -> bool {
     let selected = *current == target;
     let fill = if selected {
-        Color32::from_rgb(14, 116, 144)
+        Color32::from_rgb(59, 66, 107)
     } else {
-        Color32::from_rgb(30, 41, 59)
+        Color32::TRANSPARENT
     };
-    let btn = egui::Button::new(RichText::new(label).size(12.0).strong().color(Color32::WHITE))
+    let text_col = if selected {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(168, 178, 209)
+    };
+    let btn = egui::Button::new(RichText::new(label).size(12.5).strong().color(text_col))
         .fill(fill)
         .stroke(Stroke::NONE)
-        .corner_radius(8.0)
-        .min_size(egui::vec2(0.0, 28.0));
+        .corner_radius(20.0)
+        .min_size(egui::vec2(104.0, 32.0));
     if ui.add(btn).clicked() && !selected {
         *current = target;
         return true;
@@ -397,152 +396,386 @@ fn compact_mode_pill(
     false
 }
 
-fn minimal_stat(ui: &mut egui::Ui, label: &str, value: &str) {
-    ui.label(
-        RichText::new(format!("{label}: "))
-            .size(12.0)
-            .color(Color32::from_rgb(148, 163, 184)),
-    );
-    ui.label(
-        RichText::new(value)
-            .size(12.5)
-            .strong()
-            .color(Color32::from_rgb(241, 245, 249)),
-    );
-}
-
-fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
-    let rtl = lang.is_rtl();
-    card_frame(None).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        rtl_row(ui, rtl, |ui| {
-            let loc_count = state.locations.len();
-            ui.label(
-                RichText::new(tr(lang, "location_title"))
-                    .family(title_font())
-                    .size(17.5)
-                    .color(Color32::from_rgb(241, 245, 249)),
-            );
-            if loc_count > 0 {
-                ui.add_space(6.0);
-                pill(
-                    ui,
-                    &format!("{loc_count} {}", tr(lang, "servers_count")),
-                    Color32::from_rgb(28, 38, 54),
-                    Color32::from_rgb(148, 163, 184),
-                );
-            }
-            ui.add_space(8.0);
-            if state.pinging {
-                ui.spinner();
-                ui.label(
-                    RichText::new(tr(lang, "pinging"))
-                        .size(12.0)
-                        .color(Color32::from_rgb(96, 165, 250)),
-                );
-            } else {
-                let pbtn = egui::Button::new(
-                    RichText::new(tr(lang, "ping_servers"))
-                        .size(12.5)
-                        .strong()
-                        .color(Color32::from_rgb(56, 189, 248)),
-                )
-                .fill(Color32::from_rgb(22, 34, 50))
-                .stroke(Stroke::NONE)
-                .corner_radius(8.0);
-                if ui.add(pbtn).clicked() {
-                    state.trigger_ping_locations();
-                }
-            }
-        });
-        ui.add_space(10.0);
-
-        // Auto-Location + Search Row (Responsive 2-column)
-        ui.columns(2, |cols| {
-            egui::Frame::new()
-                .fill(if state.auto_location {
-                    Color32::from_rgb(16, 48, 66)
-                } else {
-                    Color32::from_rgb(24, 32, 46)
-                })
-                .stroke(Stroke::NONE)
-                .corner_radius(10.0)
-                .inner_margin(egui::Margin::symmetric(10, 7))
-                .show(&mut cols[0], |ui| {
-                    ui.set_width(ui.available_width());
-                    rtl_row(ui, rtl, |ui| {
-                        ui.checkbox(&mut state.auto_location, tr(lang, "auto_location"));
-                    });
-                });
-
-            cols[1].add(
-                egui::TextEdit::singleline(&mut state.location_search)
-                    .hint_text(tr(lang, "search_location"))
-                    .desired_width(cols[1].available_width())
-                    .margin(egui::Margin::symmetric(10, 8)),
-            );
-        });
-
-        ui.add_space(10.0);
-
-        let query = state.location_search.trim().to_lowercase();
-        let filtered: Vec<_> = state
-            .locations
-            .iter()
-            .filter(|loc| {
-                query.is_empty()
-                    || loc.name.to_lowercase().contains(&query)
-                    || loc.city.to_lowercase().contains(&query)
-                    || loc.code.to_lowercase().contains(&query)
-            })
-            .cloned()
-            .collect();
-
-        let use_two_cols = ui.available_width() >= 540.0;
-
-        egui::ScrollArea::vertical()
-            .id_salt("locations_list_scroll")
-            .max_height(280.0)
-            .show(ui, |ui| {
-                if filtered.is_empty() {
+fn render_location_picker_card(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    cc: &str,
+    loc_display: &str,
+    loc_ping: Option<i64>,
+    lang: Lang,
+    rtl: bool,
+) {
+    let mut ping_clicked = false;
+    let card_resp = egui::Frame::new()
+        .fill(Color32::from_rgb(22, 27, 43))
+        .corner_radius(18.0)
+        .inner_margin(egui::Margin::symmetric(16, 14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                if rtl {
                     ui.label(
-                        RichText::new(tr(lang, "no_locations"))
+                        RichText::new("<")
+                            .size(16.0)
+                            .strong()
                             .color(Color32::from_rgb(148, 163, 184)),
                     );
-                    return;
-                }
-
-                if use_two_cols {
-                    for pair in filtered.chunks(2) {
-                        ui.columns(2, |cols| {
-                            render_location_row(&mut cols[0], state, &pair[0]);
-                            if let Some(second) = pair.get(1) {
-                                render_location_row(&mut cols[1], state, second);
-                            }
-                        });
-                        ui.add_space(6.0);
+                    if state.pinging {
+                        ui.spinner();
+                    } else if let Some(ms) = loc_ping {
+                        let pcol = ping_color(ms);
+                        let pbtn = egui::Button::new(
+                            RichText::new(format!("{ms} ms")).size(11.5).strong().color(pcol),
+                        )
+                        .fill(Color32::from_rgb(28, 35, 56))
+                        .stroke(Stroke::NONE)
+                        .corner_radius(10.0);
+                        if ui.add(pbtn).clicked() {
+                            ping_clicked = true;
+                        }
                     }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        state.flags.show(ui, cc, egui::vec2(32.0, 22.0));
+                        ui.add_space(8.0);
+                        ui.with_layout(Layout::top_down(Align::RIGHT), |ui| {
+                            ui.label(
+                                RichText::new(tr(lang, "loc_card_lbl"))
+                                    .size(11.0)
+                                    .color(Color32::from_rgb(148, 163, 184)),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(loc_display)
+                                        .size(14.0)
+                                        .strong()
+                                        .color(Color32::WHITE),
+                                )
+                                .truncate(),
+                            );
+                        });
+                    });
                 } else {
-                    for loc in &filtered {
-                        render_location_row(ui, state, loc);
-                        ui.add_space(6.0);
+                    state.flags.show(ui, cc, egui::vec2(32.0, 22.0));
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(tr(lang, "loc_card_lbl"))
+                                .size(11.0)
+                                .color(Color32::from_rgb(148, 163, 184)),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(loc_display)
+                                    .size(14.0)
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            )
+                            .truncate(),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(">")
+                                .size(16.0)
+                                .strong()
+                                .color(Color32::from_rgb(148, 163, 184)),
+                        );
+                        if state.pinging {
+                            ui.spinner();
+                        } else if let Some(ms) = loc_ping {
+                            let pcol = ping_color(ms);
+                            let pbtn = egui::Button::new(
+                                RichText::new(format!("{ms} ms")).size(11.5).strong().color(pcol),
+                            )
+                            .fill(Color32::from_rgb(28, 35, 56))
+                            .stroke(Stroke::NONE)
+                            .corner_radius(10.0);
+                            if ui.add(pbtn).clicked() {
+                                ping_clicked = true;
+                            }
+                        }
+                    });
+                }
+            });
+        })
+        .response
+        .interact(egui::Sense::click());
+
+    if ping_clicked {
+        state.trigger_ping_locations();
+    } else if card_resp.clicked() {
+        state.show_locations_page = true;
+    }
+}
+
+fn render_quota_card(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    quota_text: &str,
+    lang: Lang,
+    rtl: bool,
+) {
+    let card_resp = egui::Frame::new()
+        .fill(Color32::from_rgb(22, 27, 43))
+        .corner_radius(18.0)
+        .inner_margin(egui::Margin::symmetric(16, 14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let draw_badge = |ui: &mut egui::Ui| {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
+                    let p = ui.painter();
+                    p.circle_stroke(
+                        r.center(),
+                        15.0,
+                        Stroke::new(2.2, Color32::from_rgb(148, 163, 240)),
+                    );
+                    p.text(
+                        r.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "∞",
+                        egui::FontId::proportional(17.0),
+                        Color32::from_rgb(186, 198, 255),
+                    );
+                };
+
+                if rtl {
+                    ui.label(
+                        RichText::new("<")
+                            .size(16.0)
+                            .strong()
+                            .color(Color32::from_rgb(148, 163, 184)),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        draw_badge(ui);
+                        ui.add_space(8.0);
+                        ui.with_layout(Layout::top_down(Align::RIGHT), |ui| {
+                            ui.label(
+                                RichText::new(tr(lang, "quota_card_lbl"))
+                                    .size(11.0)
+                                    .color(Color32::from_rgb(148, 163, 184)),
+                            );
+                            ui.label(
+                                RichText::new(quota_text)
+                                    .size(14.0)
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            );
+                        });
+                    });
+                } else {
+                    draw_badge(ui);
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(tr(lang, "quota_card_lbl"))
+                                .size(11.0)
+                                .color(Color32::from_rgb(148, 163, 184)),
+                        );
+                        ui.label(
+                            RichText::new(quota_text)
+                                .size(14.0)
+                                .strong()
+                                .color(Color32::WHITE),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(">")
+                                .size(16.0)
+                                .strong()
+                                .color(Color32::from_rgb(148, 163, 184)),
+                        );
+                    });
+                }
+            });
+        })
+        .response
+        .interact(egui::Sense::click());
+
+    if card_resp.clicked() {
+        state.tab = ActiveTab::VpnSettings;
+    }
+}
+
+fn render_locations_page(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
+    let rtl = lang.is_rtl();
+    let vpn_up = state
+        .vpn_status
+        .as_ref()
+        .map(|s| s.is_running())
+        .unwrap_or(false);
+
+    egui::Frame::new()
+        .fill(Color32::from_rgb(18, 24, 34))
+        .corner_radius(16.0)
+        .inner_margin(20.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            rtl_row(ui, rtl, |ui| {
+                let back_btn = egui::Button::new(
+                    RichText::new(tr(lang, "btn_back"))
+                        .size(13.0)
+                        .strong()
+                        .color(Color32::WHITE),
+                )
+                .fill(Color32::from_rgb(28, 36, 52))
+                .stroke(Stroke::NONE)
+                .corner_radius(8.0);
+                if ui.add(back_btn).clicked() {
+                    state.show_locations_page = false;
+                }
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(tr(lang, "location_title"))
+                        .family(title_font())
+                        .size(18.5)
+                        .color(Color32::from_rgb(241, 245, 249)),
+                );
+                if !state.locations.is_empty() {
+                    ui.add_space(6.0);
+                    pill(
+                        ui,
+                        &format!("{} {}", state.locations.len(), tr(lang, "servers_count")),
+                        Color32::from_rgb(28, 38, 54),
+                        Color32::from_rgb(148, 163, 184),
+                    );
+                }
+                ui.add_space(10.0);
+                if state.pinging {
+                    ui.spinner();
+                    ui.label(
+                        RichText::new(tr(lang, "pinging"))
+                            .size(12.0)
+                            .color(Color32::from_rgb(96, 165, 250)),
+                    );
+                } else {
+                    let pbtn = egui::Button::new(
+                        RichText::new(tr(lang, "ping_servers"))
+                            .size(12.5)
+                            .strong()
+                            .color(Color32::from_rgb(56, 189, 248)),
+                    )
+                    .fill(Color32::from_rgb(22, 34, 50))
+                    .stroke(Stroke::NONE)
+                    .corner_radius(8.0);
+                    if ui.add(pbtn).clicked() {
+                        state.trigger_ping_locations();
                     }
                 }
             });
-    });
+            ui.add_space(12.0);
+
+            ui.columns(2, |cols| {
+                let auto_resp = egui::Frame::new()
+                    .fill(if state.auto_location {
+                        Color32::from_rgb(16, 48, 66)
+                    } else {
+                        Color32::from_rgb(24, 32, 46)
+                    })
+                    .corner_radius(10.0)
+                    .inner_margin(egui::Margin::symmetric(10, 7))
+                    .show(&mut cols[0], |ui| {
+                        ui.set_width(ui.available_width());
+                        rtl_row(ui, rtl, |ui| {
+                            ui.checkbox(&mut state.auto_location, tr(lang, "auto_location"))
+                        })
+                    });
+                if auto_resp.inner.changed() && state.auto_location {
+                    if vpn_up {
+                        state.start_switch_location("REC");
+                    } else {
+                        state.apply_location_selection("REC");
+                    }
+                    state.show_locations_page = false;
+                }
+
+                cols[1].add(
+                    egui::TextEdit::singleline(&mut state.location_search)
+                        .hint_text(tr(lang, "search_location"))
+                        .desired_width(cols[1].available_width())
+                        .margin(egui::Margin::symmetric(10, 8)),
+                );
+            });
+
+            ui.add_space(12.0);
+
+            let query = state.location_search.trim().to_lowercase();
+            let filtered: Vec<_> = state
+                .locations
+                .iter()
+                .filter(|loc| {
+                    query.is_empty()
+                        || loc.name.to_lowercase().contains(&query)
+                        || loc.city.to_lowercase().contains(&query)
+                        || loc.code.to_lowercase().contains(&query)
+                })
+                .cloned()
+                .collect();
+
+            let use_two_cols = ui.available_width() >= 540.0;
+            let mut chosen_code: Option<String> = None;
+
+            egui::ScrollArea::vertical()
+                .id_salt("locations_page_scroll")
+                .max_height(460.0)
+                .show(ui, |ui| {
+                    if filtered.is_empty() {
+                        ui.label(
+                            RichText::new(tr(lang, "no_locations"))
+                                .color(Color32::from_rgb(148, 163, 184)),
+                        );
+                        return;
+                    }
+                    if use_two_cols {
+                        for pair in filtered.chunks(2) {
+                            ui.columns(2, |cols| {
+                                if render_location_row(&mut cols[0], state, &pair[0]) {
+                                    chosen_code = Some(pair[0].code.clone());
+                                }
+                                if let Some(second) = pair.get(1) {
+                                    if render_location_row(&mut cols[1], state, second) {
+                                        chosen_code = Some(second.code.clone());
+                                    }
+                                }
+                            });
+                            ui.add_space(6.0);
+                        }
+                    } else {
+                        for loc in &filtered {
+                            if render_location_row(ui, state, loc) {
+                                chosen_code = Some(loc.code.clone());
+                            }
+                            ui.add_space(6.0);
+                        }
+                    }
+                });
+
+            if let Some(code) = chosen_code {
+                state.auto_location = code == "REC";
+                state.selected_location = code.clone();
+                if vpn_up {
+                    state.start_switch_location(&code);
+                } else {
+                    state.apply_location_selection(&code);
+                }
+                state.show_locations_page = false;
+            }
+        });
 }
 
 fn render_location_row(
     ui: &mut egui::Ui,
     state: &mut AppState,
     loc: &crate::vpn_client::LocationItem,
-) {
+) -> bool {
     let selected = !state.auto_location && state.selected_location == loc.code;
     let fill = if selected {
         Color32::from_rgb(16, 56, 78)
     } else {
         Color32::from_rgb(23, 31, 45)
     };
+
     let row_res = egui::Frame::new()
         .fill(fill)
         .stroke(Stroke::NONE)
@@ -584,18 +817,11 @@ fn render_location_row(
                         );
                     }
                     if let Some(ms) = loc.latency() {
-                        let pcol = if ms < 160 {
-                            Color32::from_rgb(52, 211, 153)
-                        } else if ms < 350 {
-                            Color32::from_rgb(251, 191, 36)
-                        } else {
-                            Color32::from_rgb(248, 113, 113)
-                        };
                         ui.label(
                             RichText::new(format!("{ms} ms"))
                                 .size(11.5)
                                 .strong()
-                                .color(pcol),
+                                .color(ping_color(ms)),
                         );
                     }
 
@@ -620,10 +846,79 @@ fn render_location_row(
         .response
         .interact(egui::Sense::click());
 
-    if row_res.clicked() {
-        state.auto_location = false;
-        state.selected_location = loc.code.clone();
+    row_res.clicked()
+}
+
+fn ping_color(ms: i64) -> Color32 {
+    if ms < 160 {
+        Color32::from_rgb(52, 211, 153)
+    } else if ms < 350 {
+        Color32::from_rgb(251, 191, 36)
+    } else {
+        Color32::from_rgb(248, 113, 113)
     }
+}
+
+fn resolve_connected_cc(state: &AppState) -> String {
+    if let Some(s) = &state.vpn_status {
+        if let Some(ex) = &s.exit {
+            if !ex.country_code.is_empty() {
+                return ex.country_code.clone();
+            }
+        }
+        if !s.proxy.country_code.is_empty() && s.proxy.country_code != "REC" {
+            return s.proxy.country_code.clone();
+        }
+        if !s.selection.is_empty() && s.selection != "REC" {
+            return s.selection.clone();
+        }
+    }
+    if state.auto_location {
+        "REC".to_string()
+    } else {
+        state.selected_location.clone()
+    }
+}
+
+fn resolve_location_display(state: &AppState, cc: &str, lang: Lang) -> String {
+    if let Some(s) = &state.vpn_status {
+        let country = s
+            .exit
+            .as_ref()
+            .map(|e| e.country_name.as_str())
+            .filter(|x| !x.is_empty())
+            .or_else(|| Some(s.proxy.country_name.as_str()).filter(|x| !x.is_empty() && *x != "Recomended Location"))
+            .or_else(|| Some(s.selection_name.as_str()).filter(|x| !x.is_empty()));
+        let city = s
+            .exit
+            .as_ref()
+            .map(|e| e.city.as_str())
+            .filter(|x| !x.is_empty())
+            .or_else(|| Some(s.proxy.city_name.as_str()).filter(|x| !x.is_empty() && *x != "Recomended City"));
+        if let Some(c) = country {
+            return match city {
+                Some(ct) if ct != c => format!("{c} — {ct}"),
+                _ => c.to_string(),
+            };
+        }
+    }
+    if cc == "REC" || state.auto_location {
+        return tr(lang, "auto_location").to_string();
+    }
+    state
+        .locations
+        .iter()
+        .find(|l| l.code == cc)
+        .map(|l| l.name.clone())
+        .unwrap_or_else(|| cc.to_string())
+}
+
+fn resolve_location_ping(state: &AppState, cc: &str) -> Option<i64> {
+    state
+        .locations
+        .iter()
+        .find(|l| l.code.eq_ignore_ascii_case(cc))
+        .and_then(|l| l.latency())
 }
 
 fn format_account_quota(state: &AppState, lang: Lang) -> String {

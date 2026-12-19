@@ -16,8 +16,8 @@ use serde_json::Value;
 use crate::flags::FlagCache;
 use crate::i18n::{title_font, tr, Lang};
 use crate::orchestrator::{
-    spawn_connect_and_unlock, spawn_disconnect, spawn_switch_mode, ConnectParams, NetworkMode,
-    OrchestratorEvent,
+    spawn_connect_and_unlock, spawn_disconnect, spawn_switch_location, spawn_switch_mode,
+    ConnectParams, NetworkMode, OrchestratorEvent,
 };
 use crate::vpn_client::{
     AccountsResponse, LocationItem, RoutingInfo, TunProgram, VpnClient, VpnStatus, WarpInfo,
@@ -141,6 +141,7 @@ pub struct AppState {
     pub location_search: String,
     pub auto_location: bool,
     pub selected_location: String,
+    pub show_locations_page: bool,
     pub network_mode: NetworkMode,
     pub enable_sign_in_unlock: bool,
     pub enable_unlocker_proxy: bool,
@@ -233,6 +234,7 @@ impl AppState {
             location_search: String::new(),
             auto_location: true,
             selected_location: "NL".to_string(),
+            show_locations_page: false,
             network_mode: NetworkMode::SystemProxy,
             enable_sign_in_unlock: true,
             enable_unlocker_proxy: true,
@@ -860,6 +862,27 @@ impl AppState {
     pub fn start_switch_mode(&mut self, mode: NetworkMode) {
         self.last_error = None;
         self.orchestrator_rx = Some(spawn_switch_mode(self.vpn_client.clone(), mode));
+    }
+
+    pub fn start_switch_location(&mut self, code: &str) {
+        self.last_error = None;
+        self.orchestrator_rx = Some(spawn_switch_location(
+            self.vpn_client.clone(),
+            code.to_string(),
+        ));
+    }
+
+    pub fn apply_location_selection(&mut self, code: &str) {
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        let code = code.to_string();
+        thread::spawn(move || {
+            if let Err(e) = client.set_location(&code) {
+                let _ = tx.send(BgResult::ActionError(e));
+            } else {
+                let _ = tx.send(BgResult::Status(client.get_status()));
+            }
+        });
     }
 }
 

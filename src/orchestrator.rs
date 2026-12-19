@@ -130,6 +130,35 @@ pub fn spawn_disconnect(
     rx
 }
 
+pub fn spawn_switch_location(client: VpnClient, code: String) -> Receiver<OrchestratorEvent> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(OrchestratorEvent::Progress("step_select_location".to_string()));
+        if let Err(e) = client.set_location(&code) {
+            let _ = tx.send(OrchestratorEvent::Finished(Err(e)));
+            return;
+        }
+        let _ = tx.send(OrchestratorEvent::Progress("step_start_vpn".to_string()));
+        let _ = client.set_power(false);
+        thread::sleep(Duration::from_millis(300));
+        if let Err(e) = client.set_power(true) {
+            let _ = tx.send(OrchestratorEvent::Finished(Err(e)));
+            return;
+        }
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(10) {
+            if let Ok(st) = client.get_status() {
+                if st.is_running() {
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(300));
+        }
+        let _ = tx.send(OrchestratorEvent::Finished(Ok("switched_location".to_string())));
+    });
+    rx
+}
+
 pub fn spawn_switch_mode(client: VpnClient, mode: NetworkMode) -> Receiver<OrchestratorEvent> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
