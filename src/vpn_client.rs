@@ -340,16 +340,16 @@ impl VpnClient {
     }
 
     pub fn set_location(&self, code: &str) -> Result<Value, String> {
-        let payload = if code.eq_ignore_ascii_case("REC") || code.eq_ignore_ascii_case("AUTO") {
-            json!({ "code": "REC", "country": "REC", "recommended": true })
+        let country = if code.eq_ignore_ascii_case("AUTO") || code.trim().is_empty() {
+            "REC"
         } else {
-            json!({ "code": code, "country": code })
+            code.trim()
         };
-        self.request("POST", "/api/location", Some(&payload))
+        self.request("POST", "/api/location", Some(&json!({ "country": country })))
     }
 
-    pub fn set_system_proxy(&self, enabled: bool) -> Result<Value, String> {
-        self.request("POST", "/api/system-proxy", Some(&json!({ "enabled": enabled })))
+    pub fn set_system_proxy_mode(&self, mode: &str) -> Result<Value, String> {
+        self.request("POST", "/api/system-proxy", Some(&json!({ "mode": mode })))
     }
 
     pub fn get_settings(&self) -> Result<Value, String> {
@@ -419,7 +419,11 @@ impl VpnClient {
     }
 
     pub fn test_dns(&self) -> Result<Value, String> {
-        self.request("POST", "/api/dns/test", Some(&json!({})))
+        self.request(
+            "POST",
+            "/api/dns/test",
+            Some(&json!({ "servers": ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"] })),
+        )
     }
 
     pub fn app_exit(&self) -> Result<Value, String> {

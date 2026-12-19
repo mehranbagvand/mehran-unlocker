@@ -59,25 +59,14 @@ pub fn spawn_connect_and_unlock(
         }
 
         let _ = tx.send(OrchestratorEvent::Progress("step_apply_mode".to_string()));
-        match params.mode {
-            NetworkMode::SystemProxy => {
-                let _ = set_tun_enabled(&client, false);
-                if let Err(e) = client.set_system_proxy(true) {
-                    let _ = tx.send(OrchestratorEvent::Finished(Err(e)));
-                    return;
-                }
-            }
-            NetworkMode::Tun => {
-                let _ = client.set_system_proxy(false);
-                if let Err(e) = set_tun_enabled(&client, true) {
-                    let _ = tx.send(OrchestratorEvent::Finished(Err(e)));
-                    return;
-                }
-            }
-            NetworkMode::LocalProxyOnly => {
-                let _ = set_tun_enabled(&client, false);
-                let _ = client.set_system_proxy(false);
-            }
+        let mode_str = match params.mode {
+            NetworkMode::SystemProxy => "set",
+            NetworkMode::Tun => "tun",
+            NetworkMode::LocalProxyOnly => "clear",
+        };
+        if let Err(e) = client.set_system_proxy_mode(mode_str) {
+            let _ = tx.send(OrchestratorEvent::Finished(Err(e)));
+            return;
         }
 
         let _ = tx.send(OrchestratorEvent::Progress("step_start_vpn".to_string()));
@@ -129,8 +118,7 @@ pub fn spawn_disconnect(
         if disable_sign_in_unlock {
             worker.send(Cmd::Set(Cap::ClientPatch, false));
         }
-        let _ = client.set_system_proxy(false);
-        let _ = set_tun_enabled(&client, false);
+        let _ = client.set_system_proxy_mode("clear");
         if let Err(e) = client.set_power(false) {
             let _ = tx.send(OrchestratorEvent::Finished(Err(e)));
             return;
@@ -139,31 +127,6 @@ pub fn spawn_disconnect(
         let _ = tx.send(OrchestratorEvent::Finished(Ok("disconnected".to_string())));
     });
     rx
-}
-
-fn set_tun_enabled(client: &VpnClient, enabled: bool) -> Result<(), String> {
-    let settings = client.get_settings()?;
-    let Some(mut cfg) = settings.get("config").cloned() else {
-        return Ok(());
-    };
-    let current = cfg
-        .get("tun")
-        .and_then(|t| t.get("enabled"))
-        .and_then(|b| b.as_bool())
-        .unwrap_or(false);
-    if current == enabled {
-        return Ok(());
-    }
-    if let Some(obj) = cfg.as_object_mut() {
-        let tun_entry = obj
-            .entry("tun")
-            .or_insert_with(|| serde_json::json!({}));
-        if let Some(tun_obj) = tun_entry.as_object_mut() {
-            tun_obj.insert("enabled".to_string(), serde_json::Value::Bool(enabled));
-        }
-    }
-    client.put_settings(cfg)?;
-    Ok(())
 }
 
 #[cfg(test)]
