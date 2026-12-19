@@ -557,7 +557,7 @@ mod tests {
     fn parses_status_and_locations() {
         let raw = r#"{
             "state": {"phase": "running", "message": "Proxy running", "since": "2026-12-19T16:38:53+03:30"},
-            "proxy": {"listen": "127.0.0.1:10809", "country_code": "AU", "country_name": "Australia", "city_name": "Australia", "transport": "h2"},
+            "proxy": {"listen": "127.0.0.1:10808", "country_code": "AU", "country_name": "Australia", "city_name": "Australia", "transport": "h2"},
             "selection": "AU",
             "selection_name": "Australia",
             "active_account": {"email": "test@example.com", "active": true},
@@ -571,7 +571,7 @@ mod tests {
         }"#;
         let st: VpnStatus = serde_json::from_str(raw).unwrap();
         assert!(st.is_running());
-        assert_eq!(st.proxy_addr(), "127.0.0.1:10809");
+        assert_eq!(st.proxy_addr(), "127.0.0.1:10808");
         assert_eq!(st.system_proxy, "set");
         assert_eq!(st.exit.as_ref().unwrap().city, "Sydney");
     }

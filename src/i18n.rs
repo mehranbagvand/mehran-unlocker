@@ -321,8 +321,8 @@ pub fn tr(lang: Lang, key: &'static str) -> &'static str {
         (Lang::En, "updating_git") => "Checking / updating from GitHub...",
 
         // Hover Tooltips
-        (Lang::Fa, "tip_listen") => "آدرس و پورتی که پروکسی محلی روی آن گوش می‌دهد (پیش‌فرض 127.0.0.1:10809)",
-        (Lang::En, "tip_listen") => "Local SOCKS5/HTTP listen address (default 127.0.0.1:10809)",
+        (Lang::Fa, "tip_listen") => "آدرس و پورتی که پروکسی محلی روی آن گوش می‌دهد (پیش‌فرض 127.0.0.1:10808)",
+        (Lang::En, "tip_listen") => "Local SOCKS5/HTTP listen address (default 127.0.0.1:10808)",
         (Lang::Fa, "tip_transport") => "پروتکل انتقال ترافیک؛ H2 روی بیشتر شبکه‌ها پایدارتر است و H3 بر پایه QUIC سریع‌تر است",
         (Lang::En, "tip_transport") => "Tunnel transport protocol; H2 is most compatible, H3 uses QUIC",
         (Lang::Fa, "tip_ip_ver") => "انتخاب ترجیحی نسخه IP (خودکار، فقط IPv4 یا فقط IPv6)",

@@ -104,12 +104,12 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             } else {
                 (
                     if hovered {
-                        Color32::from_rgb(46, 54, 82)
+                        Color32::from_rgb(104, 110, 122)
                     } else {
-                        Color32::from_rgb(37, 44, 68)
+                        Color32::from_rgb(82, 88, 99)
                     },
-                    Color32::from_rgb(168, 178, 209),
-                    Color32::from_rgb(86, 98, 145),
+                    Color32::from_rgb(228, 232, 240),
+                    Color32::from_rgb(132, 138, 150),
                 )
             };
 
@@ -152,14 +152,17 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             }
             painter.circle_filled(center, 60.0, orb_fill);
 
-            let icon_stroke = Stroke::new(3.8, icon_col);
-            painter.circle_stroke(center + egui::vec2(0.0, 3.0), 16.0, icon_stroke);
-            painter.line_segment(
-                [center - egui::vec2(0.0, 18.0), center - egui::vec2(0.0, 1.0)],
-                icon_stroke,
-            );
+            let icon_rect = egui::Rect::from_center_size(center, egui::vec2(46.0, 46.0));
+            let power_img = egui::Image::from_bytes(
+                "bytes://hero_power.svg",
+                include_bytes!("../../assets/icons/power.svg"),
+            )
+            .tint(icon_col)
+            .fit_to_exact_size(egui::vec2(46.0, 46.0))
+            .sense(egui::Sense::click());
+            let icon_resp = ui.put(icon_rect, power_img);
 
-            if response.clicked() && !busy {
+            if (response.clicked() || icon_resp.clicked()) && !busy {
                 if !vpn_up {
                     let params = ConnectParams {
                         auto_location: state.auto_location,
@@ -210,17 +213,37 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     .as_ref()
                     .map(|s| s.proxy_addr())
                     .unwrap_or_else(|| crate::vpn_process::VPN_PROXY_ADDR.to_string());
-                let traffic = format_session_traffic(state).unwrap_or_default();
-                let sub = if traffic.is_empty() {
-                    format!("{ip_val}  •  {proxy_val}")
-                } else {
-                    format!("{ip_val}  •  {proxy_val}  •  {traffic}")
-                };
-                ui.label(
-                    RichText::new(sub)
-                        .size(12.5)
-                        .color(Color32::from_rgb(148, 163, 184)),
-                );
+                let traffic = session_traffic_values(state);
+                let muted = Color32::from_rgb(148, 163, 184);
+                centered_row(ui, "hero_conn_info", |ui| {
+                    ui.label(
+                        RichText::new(format!("{ip_val}  •  {proxy_val}"))
+                            .size(12.5)
+                            .color(muted),
+                    );
+                    if let Some((down, up)) = traffic {
+                        ui.label(RichText::new("  •  ").size(12.5).color(muted));
+                        ui.add(
+                            egui::Image::from_bytes(
+                                "bytes://hero_arrow_down.svg",
+                                include_bytes!("../../assets/icons/arrow_down.svg"),
+                            )
+                            .tint(Color32::from_rgb(62, 232, 181))
+                            .fit_to_exact_size(egui::vec2(13.0, 13.0)),
+                        );
+                        ui.label(RichText::new(fmt_bytes(down)).size(12.5).color(muted));
+                        ui.add_space(6.0);
+                        ui.add(
+                            egui::Image::from_bytes(
+                                "bytes://hero_arrow_up.svg",
+                                include_bytes!("../../assets/icons/arrow_up.svg"),
+                            )
+                            .tint(Color32::from_rgb(96, 165, 250))
+                            .fit_to_exact_size(egui::vec2(13.0, 13.0)),
+                        );
+                        ui.label(RichText::new(fmt_bytes(up)).size(12.5).color(muted));
+                    }
+                });
             } else {
                 ui.label(
                     RichText::new(tr(lang, "click_to_connect"))
@@ -940,11 +963,11 @@ fn format_account_quota(state: &AppState, lang: Lang) -> String {
     "-".to_string()
 }
 
-fn format_session_traffic(state: &AppState) -> Option<String> {
+fn session_traffic_values(state: &AppState) -> Option<(u64, u64)> {
     let tr = state.vpn_status.as_ref()?.traffic.as_ref()?;
     let up = tr.get("up").and_then(|v| v.as_u64()).unwrap_or(0);
     let down = tr.get("down").and_then(|v| v.as_u64()).unwrap_or(0);
-    Some(format!("↓ {}  ↑ {}", fmt_bytes(down), fmt_bytes(up)))
+    Some((down, up))
 }
 
 fn fmt_bytes(b: u64) -> String {

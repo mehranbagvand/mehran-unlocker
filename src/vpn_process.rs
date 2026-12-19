@@ -8,7 +8,7 @@ use serde_json::json;
 use crate::vpn_client::VpnClient;
 
 pub const VPN_API_ADDR: &str = "127.0.0.1:10821";
-pub const VPN_PROXY_ADDR: &str = "127.0.0.1:10809";
+pub const VPN_PROXY_ADDR: &str = "127.0.0.1:10808";
 
 pub struct VpnProcess {
     child: Option<Child>,
@@ -122,7 +122,7 @@ fn prepare_isolated_data_dir(data_dir: &Path) {
         }
     }
 
-    // Ensure dedicated ports (10821 API, 10809 proxy) so there is zero port conflict
+    // Ensure dedicated ports (10821 API, 10808 proxy) so there is zero port conflict
     let mut cfg: serde_json::Value = fs::read_to_string(&cfg_path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -137,7 +137,7 @@ fn prepare_isolated_data_dir(data_dir: &Path) {
         let proxy = obj.entry("proxy").or_insert_with(|| json!({}));
         if let Some(p) = proxy.as_object_mut() {
             let cur = p.get("listen").and_then(|v| v.as_str()).unwrap_or("");
-            if cur.is_empty() || cur == "127.0.0.1:10808" {
+            if cur.is_empty() || cur == "127.0.0.1:10809" {
                 p.insert("listen".to_string(), json!(VPN_PROXY_ADDR));
             }
         }
