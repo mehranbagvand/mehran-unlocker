@@ -7,20 +7,16 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     with_rtl_layout(ui, lang, |ui| {
         ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.columns(2, |cols| {
-                cols[0].spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
-                render_network_settings_card(&mut cols[0], state, lang);
-                cols[0].add_space(14.0);
-                render_routing_card(&mut cols[0], state, lang);
-
-                cols[1].spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
-                render_warp_card(&mut cols[1], state, lang);
-                cols[1].add_space(14.0);
-                render_accounts_card(&mut cols[1], state, lang);
-            });
-            ui.add_space(14.0);
+            render_network_settings_card(ui, state, lang);
+            ui.add_space(12.0);
+            render_accounts_card(ui, state, lang);
+            ui.add_space(12.0);
+            render_warp_card(ui, state, lang);
+            ui.add_space(12.0);
+            render_routing_card(ui, state, lang);
+            ui.add_space(12.0);
             render_tun_programs_card(ui, state, lang);
-            ui.add_space(14.0);
+            ui.add_space(12.0);
             render_logs_card(ui, state, lang);
         });
     });
@@ -29,7 +25,7 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
 fn card_frame() -> egui::Frame {
     egui::Frame::group(&egui::Style::default())
         .fill(Color32::from_rgb(20, 26, 36))
-        .stroke(Stroke::new(1.0, Color32::from_rgb(38, 49, 68)))
+        .stroke(Stroke::NONE)
         .corner_radius(14.0)
         .inner_margin(20.0)
 }

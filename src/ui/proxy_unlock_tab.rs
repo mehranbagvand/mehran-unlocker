@@ -14,13 +14,8 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     });
 }
 
-/// Horizontal row centered to exact pixel width using previous frame's measured width.
-fn centered_row(
-    ui: &mut egui::Ui,
-    salt: &str,
-    rtl: bool,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
+/// Horizontal row centered to exact pixel width using `ui.horizontal` tight bounds.
+fn centered_row(ui: &mut egui::Ui, salt: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
     let id = ui.make_persistent_id(salt);
     let prev_w = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
     let avail = ui.available_width();
@@ -33,12 +28,7 @@ fn centered_row(
         if pad > 0.0 {
             ui.add_space(pad);
         }
-        let inner_resp = if rtl {
-            ui.with_layout(Layout::right_to_left(Align::Center), add_contents)
-                .response
-        } else {
-            ui.horizontal(add_contents).response
-        };
+        let inner_resp = ui.horizontal(add_contents).response;
         let measured = inner_resp.rect.width();
         if measured > 0.0 {
             ui.data_mut(|d| d.insert_temp(id, measured));
@@ -100,7 +90,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         Some(Color32::from_rgb(34, 52, 78))
     };
 
-    card_frame(border_accent).show(ui, |ui| {
+    card_frame(None).stroke(Stroke::NONE).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
@@ -183,10 +173,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             }
 
             // Unlocker badge + active flag centered below Power Orb (headline removed)
-            centered_row(ui, "hero_badge_row", rtl, |ui| {
-                if let Some(st) = &state.vpn_status {
-                    state.flags.show(ui, &st.selection, egui::vec2(26.0, 18.0));
-                }
+            centered_row(ui, "hero_badge_row", |ui| {
                 if unlocker_up {
                     pill(
                         ui,
@@ -201,6 +188,9 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                         Color32::from_rgb(68, 52, 24),
                         Color32::from_rgb(253, 224, 71),
                     );
+                }
+                if let Some(st) = &state.vpn_status {
+                    state.flags.show(ui, &st.selection, egui::vec2(26.0, 18.0));
                 }
             });
 
@@ -230,21 +220,21 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 .map(|s| s.proxy_addr())
                 .unwrap_or_else(|| "127.0.0.1:10808".to_string());
 
-            centered_row(ui, "hero_stats_row", rtl, |ui| {
-                minimal_stat(ui, tr(lang, "active_location"), &loc_val);
+            centered_row(ui, "hero_stats_row", |ui| {
+                minimal_stat(ui, tr(lang, "proxy_port"), &proxy_val);
                 ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
                 minimal_stat(ui, tr(lang, "exit_ip"), &ip_val);
                 ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
-                minimal_stat(ui, tr(lang, "proxy_port"), &proxy_val);
+                minimal_stat(ui, tr(lang, "active_location"), &loc_val);
             });
 
             // Network Mode + inline Unlock toggles centered
-            centered_row(ui, "hero_mode_row", rtl, |ui| {
+            centered_row(ui, "hero_mode_row", |ui| {
                 compact_mode_pill(
                     ui,
                     &mut state.network_mode,
-                    NetworkMode::SystemProxy,
-                    tr(lang, "mode_sys_proxy"),
+                    NetworkMode::LocalProxyOnly,
+                    tr(lang, "mode_local"),
                 );
                 compact_mode_pill(
                     ui,
@@ -255,29 +245,29 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 compact_mode_pill(
                     ui,
                     &mut state.network_mode,
-                    NetworkMode::LocalProxyOnly,
-                    tr(lang, "mode_local"),
+                    NetworkMode::SystemProxy,
+                    tr(lang, "mode_sys_proxy"),
                 );
             });
 
-            centered_row(ui, "hero_toggles_row", rtl, |ui| {
-                ui.checkbox(
-                    &mut state.enable_sign_in_unlock,
-                    RichText::new(tr(lang, "opt_signin_unlock"))
-                        .size(12.0)
-                        .color(Color32::from_rgb(203, 213, 225)),
-                );
-                ui.add_space(12.0);
+            centered_row(ui, "hero_toggles_row", |ui| {
                 ui.checkbox(
                     &mut state.enable_unlocker_proxy,
                     RichText::new(tr(lang, "opt_bind_proxy"))
                         .size(12.0)
                         .color(Color32::from_rgb(203, 213, 225)),
                 );
+                ui.add_space(12.0);
+                ui.checkbox(
+                    &mut state.enable_sign_in_unlock,
+                    RichText::new(tr(lang, "opt_signin_unlock"))
+                        .size(12.0)
+                        .color(Color32::from_rgb(203, 213, 225)),
+                );
             });
 
             if busy {
-                centered_row(ui, "hero_busy_row", rtl, |ui| {
+                centered_row(ui, "hero_busy_row", |ui| {
                     ui.spinner();
                     if let Some(step) = &state.orchestrator_progress {
                         ui.label(

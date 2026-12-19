@@ -10,7 +10,7 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             egui::Frame::group(&egui::Style::default())
                 .fill(Color32::from_rgb(20, 26, 36))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(38, 49, 68)))
+                .stroke(Stroke::NONE)
                 .corner_radius(14.0)
                 .inner_margin(20.0)
                 .show(ui, |ui| {
