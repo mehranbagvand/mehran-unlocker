@@ -16,11 +16,11 @@ where
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct VpnStateInfo {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub phase: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub message: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub since: String,
 }
 
@@ -60,31 +60,31 @@ pub struct ExitInfo {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct WarpInfo {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub available: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub only: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub on: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub active: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub ready: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub ways: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub sni_names: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub gateway: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub exit: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub colo: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub colo_city: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub latency: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub lines: Vec<String>,
 }
 
@@ -135,15 +135,15 @@ impl VpnStatus {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct LocationItem {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub code: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub city: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub server: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub recommended: bool,
     #[serde(default)]
     pub ping_ms: Option<i64>,

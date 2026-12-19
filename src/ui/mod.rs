@@ -235,11 +235,18 @@ impl AppState {
             match res {
                 BgResult::Status(r) => {
                     self.status_in_flight = false;
-                    if let Ok(st) = r {
-                        if !st.selection.is_empty() && st.selection != "REC" {
-                            self.selected_location = st.selection.clone();
+                    match r {
+                        Ok(st) => {
+                            if !st.selection.is_empty() && st.selection != "REC" {
+                                self.selected_location = st.selection.clone();
+                            }
+                            self.vpn_status = Some(st);
                         }
-                        self.vpn_status = Some(st);
+                        Err(e) => {
+                            if self.vpn_status.is_some() {
+                                self.last_error = Some(e);
+                            }
+                        }
                     }
                 }
                 BgResult::Locations(Ok(locs)) => self.locations = locs,

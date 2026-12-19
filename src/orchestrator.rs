@@ -26,6 +26,7 @@ pub struct ConnectParams {
     pub mode: NetworkMode,
     pub enable_unlocker_proxy: bool,
     pub enable_sign_in_unlock: bool,
+    pub already_patched: bool,
 }
 
 pub fn spawn_connect_and_unlock(
@@ -87,7 +88,7 @@ pub fn spawn_connect_and_unlock(
             thread::sleep(Duration::from_millis(300));
         }
 
-        if params.enable_sign_in_unlock {
+        if params.enable_sign_in_unlock && !params.already_patched {
             let _ = tx.send(OrchestratorEvent::Progress("step_unlock_signin".to_string()));
             worker.send(Cmd::Set(Cap::ClientPatch, true));
         }

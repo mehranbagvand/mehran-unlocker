@@ -157,6 +157,10 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                         mode: state.network_mode,
                         enable_unlocker_proxy: state.enable_unlocker_proxy,
                         enable_sign_in_unlock: state.enable_sign_in_unlock,
+                        already_patched: state
+                            .unlocker_status
+                            .as_ref()
+                            .is_some_and(|s| s.client_patch.is_on()),
                     };
                     state.start_connect_and_unlock(params);
                 } else {
