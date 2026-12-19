@@ -265,6 +265,7 @@ impl AppState {
                         self.vpn_cfg_edit = parse_cfg_edit(&cfg);
                         self.raw_vpn_config = Some(cfg);
                     }
+                    self.refresh_vpn_status();
                 }
                 BgResult::Warp(Ok(w)) => self.warp_info = Some(w),
                 BgResult::Routing(Ok(r)) => self.routing_info = Some(r),

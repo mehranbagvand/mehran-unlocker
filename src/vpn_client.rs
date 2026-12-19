@@ -98,8 +98,8 @@ pub struct VpnStatus {
     pub selection: String,
     #[serde(default, deserialize_with = "null_default")]
     pub selection_name: String,
-    #[serde(default, deserialize_with = "null_default")]
-    pub active_account: String,
+    #[serde(default)]
+    pub active_account: Value,
     #[serde(default)]
     pub exit: Option<ExitInfo>,
     #[serde(default)]
@@ -512,12 +512,23 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore]
+    fn live_status_smoke() {
+        let dir = crate::vpn_process::resolve_data_dir();
+        let client = VpnClient::new(crate::vpn_process::VPN_API_ADDR, dir);
+        let res = client.get_status();
+        println!("LIVE get_status = {res:#?}");
+        assert!(res.is_ok(), "get_status failed: {res:?}");
+    }
+
+    #[test]
     fn parses_status_and_locations() {
         let raw = r#"{
             "state": {"phase": "running", "message": "Proxy running", "since": "2026-12-19T16:38:53+03:30"},
             "proxy": {"listen": "127.0.0.1:10809", "country_code": "AU", "country_name": "Australia", "city_name": "Australia", "transport": "h2"},
             "selection": "AU",
             "selection_name": "Australia",
+            "active_account": {"email": "test@example.com", "active": true},
             "exit": {"ipv4": "45.58.241.31", "country_code": "AU", "country_name": "Australia", "city": "Sydney", "network": "Mozilla Firefox VPN"},
             "warp": {"available": true, "on": true, "ways": ["sni"], "sni_names": ["openai.com"]},
             "system_proxy": "set",
