@@ -160,7 +160,9 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             .tint(icon_col)
             .fit_to_exact_size(egui::vec2(46.0, 46.0))
             .sense(egui::Sense::click());
-            let icon_resp = ui.put(icon_rect, power_img);
+            let icon_resp = ui
+                .new_child(egui::UiBuilder::new().max_rect(icon_rect))
+                .add(power_img);
 
             if (response.clicked() || icon_resp.clicked()) && !busy {
                 if !vpn_up {
