@@ -95,6 +95,70 @@ use patch_ide::{is_new_desktop_architecture, patch_desktop, patch_extension_js, 
 
 pub const APP_NAME: &str = "Mehran Unlocker";
 
+pub fn dispatch_helper_cli_and_single_instance() {
+    #[cfg(target_os = "linux")]
+    if env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg.as_encoded_bytes().starts_with(b"chrome-extension://"))
+    {
+        std::process::exit(gemini_linux::tab::native_main());
+    }
+    #[cfg(target_os = "linux")]
+    if env::args_os().nth(1).is_some_and(|arg| arg == gemini_linux::FLAG) {
+        std::process::exit(gemini_linux::run());
+    }
+    #[cfg(target_os = "linux")]
+    if env::args_os().nth(1).is_some_and(|arg| arg == paid_linux_sandbox::INNER_FLAG) {
+        std::process::exit(paid_linux_sandbox::run_inner());
+    }
+    #[cfg(target_os = "linux")]
+    if env::args_os().nth(1).is_some_and(|arg| arg == paid_linux::LAUNCH_FLAG) {
+        std::process::exit(paid_linux::run());
+    }
+    #[cfg(not(windows))]
+    unix_update::finish_if_requested();
+
+    if env::args().any(|a| a == background::FORWARDER_FLAG) {
+        dns_forwarder::detach_console();
+        watchdog::start();
+        if let Err(e) = dns_forwarder::run() {
+            dns_forwarder::log_fatal(&e);
+            std::process::exit(1);
+        }
+        std::process::exit(0);
+    }
+
+    if env::args().any(|a| a == background::WATCHDOG_FLAG) {
+        dns_forwarder::detach_console();
+        watchdog::run_forever();
+        std::process::exit(0);
+    }
+
+    if env::args().any(|a| a == background::PROXY_FLAG) {
+        dns_forwarder::detach_console();
+        if let Err(e) = dns_forwarder::run_proxy_service() {
+            dns_forwarder::log_fatal(&e);
+            std::process::exit(1);
+        }
+        std::process::exit(0);
+    }
+
+    {
+        let args: Vec<String> = env::args().collect();
+        if let Some(i) = args.iter().position(|a| a == elevate::PATCH_ROOT_FLAG) {
+            elevate::run_helper(args.get(i + 1).cloned());
+            std::process::exit(0);
+        }
+        if let Some(i) = args.iter().position(|a| a == elevate::UNPATCH_ROOT_FLAG) {
+            elevate::run_unpatch_helper(args.get(i + 1).cloned());
+            std::process::exit(0);
+        }
+    }
+
+    canary::handle_cli_flags();
+    instances::close_others();
+}
+
 pub fn clean_input_path(input: &str) -> String {
     let mut s = input.trim();
     if (s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')) {

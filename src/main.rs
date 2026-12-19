@@ -10,6 +10,8 @@ use std::sync::Arc;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    ag_unlocker::dispatch_helper_cli_and_single_instance();
+
     let icon = Arc::new(egui::IconData {
         rgba: include_bytes!("../assets/icon_128.rgba").to_vec(),
         width: 128,
