@@ -380,55 +380,44 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     let rtl = lang.is_rtl();
     card_frame(None).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
+        rtl_row(ui, rtl, |ui| {
             let loc_count = state.locations.len();
-            let draw_title = |ui: &mut egui::Ui| {
-                ui.label(
-                    RichText::new(tr(lang, "location_title"))
-                        .family(title_font())
-                        .size(17.5)
-                        .color(Color32::from_rgb(241, 245, 249)),
+            ui.label(
+                RichText::new(tr(lang, "location_title"))
+                    .family(title_font())
+                    .size(17.5)
+                    .color(Color32::from_rgb(241, 245, 249)),
+            );
+            if loc_count > 0 {
+                ui.add_space(6.0);
+                pill(
+                    ui,
+                    &format!("{loc_count} {}", tr(lang, "servers_count")),
+                    Color32::from_rgb(28, 38, 54),
+                    Color32::from_rgb(148, 163, 184),
                 );
-                if loc_count > 0 {
-                    ui.add_space(6.0);
-                    pill(
-                        ui,
-                        &format!("{loc_count} {}", tr(lang, "servers_count")),
-                        Color32::from_rgb(28, 38, 54),
-                        Color32::from_rgb(148, 163, 184),
-                    );
-                }
-            };
-            let draw_ping = |ui: &mut egui::Ui, state: &mut AppState| {
-                if state.pinging {
-                    ui.spinner();
-                    ui.label(
-                        RichText::new(tr(lang, "pinging"))
-                            .size(12.0)
-                            .color(Color32::from_rgb(96, 165, 250)),
-                    );
-                } else {
-                    let pbtn = egui::Button::new(
-                        RichText::new(tr(lang, "ping_servers"))
-                            .size(12.5)
-                            .strong()
-                            .color(Color32::from_rgb(56, 189, 248)),
-                    )
-                    .fill(Color32::from_rgb(22, 34, 50))
-                    .stroke(Stroke::NONE)
-                    .corner_radius(8.0);
-                    if ui.add(pbtn).clicked() {
-                        state.trigger_ping_locations();
-                    }
-                }
-            };
-
-            if rtl {
-                draw_ping(ui, state);
-                ui.with_layout(Layout::right_to_left(Align::Center), draw_title);
+            }
+            ui.add_space(8.0);
+            if state.pinging {
+                ui.spinner();
+                ui.label(
+                    RichText::new(tr(lang, "pinging"))
+                        .size(12.0)
+                        .color(Color32::from_rgb(96, 165, 250)),
+                );
             } else {
-                draw_title(ui);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| draw_ping(ui, state));
+                let pbtn = egui::Button::new(
+                    RichText::new(tr(lang, "ping_servers"))
+                        .size(12.5)
+                        .strong()
+                        .color(Color32::from_rgb(56, 189, 248)),
+                )
+                .fill(Color32::from_rgb(22, 34, 50))
+                .stroke(Stroke::NONE)
+                .corner_radius(8.0);
+                if ui.add(pbtn).clicked() {
+                    state.trigger_ping_locations();
+                }
             }
         });
         ui.add_space(10.0);

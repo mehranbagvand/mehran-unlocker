@@ -1,10 +1,18 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::time::Duration;
+
+fn null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    T: Default + Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct VpnStateInfo {
@@ -18,35 +26,35 @@ pub struct VpnStateInfo {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct VpnProxyInfo {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub listen: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub upstream: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub country_code: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub country_name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub city_name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub transport: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub login_required: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ExitInfo {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub ipv4: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub ipv6: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub country_code: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub country_name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub city: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub network: String,
 }
 
@@ -82,27 +90,27 @@ pub struct WarpInfo {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct VpnStatus {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub state: VpnStateInfo,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub proxy: VpnProxyInfo,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub selection: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub selection_name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub active_account: String,
     #[serde(default)]
     pub exit: Option<ExitInfo>,
     #[serde(default)]
     pub warp: Option<WarpInfo>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub system_proxy: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub system_proxy_supported: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub tun: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub tun_supported: bool,
     #[serde(default)]
     pub version: Option<String>,
