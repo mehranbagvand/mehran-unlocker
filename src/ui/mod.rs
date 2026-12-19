@@ -1,3 +1,4 @@
+pub mod about_tab;
 pub mod classic_unlocker_tab;
 pub mod proxy_unlock_tab;
 pub mod vpn_settings_tab;
@@ -27,6 +28,7 @@ pub enum ActiveTab {
     ProxyUnlock,
     VpnSettings,
     ClassicUnlocker,
+    About,
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +75,7 @@ pub enum BgResult {
     TunPrograms(Result<Vec<TunProgram>, String>),
     Logs(Result<Vec<String>, String>),
     DnsTest(Result<String, String>),
+    GitResult(Result<String, String>),
     ActionError(String),
 }
 
@@ -108,6 +111,8 @@ pub struct AppState {
 
     pub pinging: bool,
     pub status_in_flight: bool,
+    pub git_busy: bool,
+    pub git_status_msg: Option<String>,
     pub bg_tx: Sender<BgResult>,
     pub bg_rx: Receiver<BgResult>,
 
@@ -164,6 +169,8 @@ impl AppState {
             vpn_logs: Vec::new(),
             pinging: false,
             status_in_flight: false,
+            git_busy: false,
+            git_status_msg: None,
             bg_tx,
             bg_rx,
             orchestrator_rx: None,
@@ -224,6 +231,13 @@ impl AppState {
                 BgResult::TunPrograms(Ok(t)) => self.tun_programs = t,
                 BgResult::Logs(Ok(l)) => self.vpn_logs = l,
                 BgResult::DnsTest(Ok(msg)) => self.vpn_logs.push(msg),
+                BgResult::GitResult(r) => {
+                    self.git_busy = false;
+                    match r {
+                        Ok(msg) => self.git_status_msg = Some(msg),
+                        Err(e) => self.git_status_msg = Some(e),
+                    }
+                }
                 BgResult::ActionError(e) => self.last_error = Some(e),
                 _ => {}
             }
@@ -403,6 +417,54 @@ impl AppState {
         });
     }
 
+    pub fn check_git_update(&mut self) {
+        if self.git_busy {
+            return;
+        }
+        self.git_busy = true;
+        let tx = self.bg_tx.clone();
+        thread::spawn(move || {
+            let repo = resolve_repo_dir();
+            let res = run_git_cmd(&repo, &["fetch", "origin", "main"])
+                .and_then(|_| run_git_cmd(&repo, &["status", "-sb"]))
+                .and_then(|st| {
+                    let log = run_git_cmd(&repo, &["log", "-1", "--oneline", "HEAD..origin/main"])
+                        .unwrap_or_default();
+                    if log.trim().is_empty() {
+                        Ok(format!("{st}\nUp to date."))
+                    } else {
+                        Ok(format!("{st}\nAvailable:\n{log}"))
+                    }
+                });
+            let _ = tx.send(BgResult::GitResult(res));
+        });
+    }
+
+    pub fn pull_and_rebuild_git(&mut self) {
+        if self.git_busy {
+            return;
+        }
+        self.git_busy = true;
+        let tx = self.bg_tx.clone();
+        thread::spawn(move || {
+            let repo = resolve_repo_dir();
+            let res = run_git_cmd(&repo, &["pull", "--ff-only", "origin", "main"]).and_then(|out| {
+                let build = std::process::Command::new("bash")
+                    .arg("-c")
+                    .arg("cargo build --release && bash linux/install.sh")
+                    .current_dir(&repo)
+                    .output()
+                    .map_err(|e| format!("Rebuild failed: {e}"))?;
+                if build.status.success() {
+                    Ok(format!("{out}\nRebuild & install completed. Restart app to use new version."))
+                } else {
+                    Err(String::from_utf8_lossy(&build.stderr).to_string())
+                }
+            });
+            let _ = tx.send(BgResult::GitResult(res));
+        });
+    }
+
     pub fn start_connect_and_unlock(&mut self, params: ConnectParams) {
         if let Err(e) = self.vpn_process.ensure_running(&self.vpn_client) {
             self.last_error = Some(e);
@@ -460,37 +522,41 @@ impl eframe::App for AppState {
                 } else {
                     egui::Layout::left_to_right(egui::Align::Center)
                 };
-                // Brand Header
-                ui.with_layout(header_layout, |ui| {
-                    ui.add(
-                        egui::Image::from_bytes(
-                            "bytes://app_icon.png",
-                            include_bytes!("../../assets/icon.png"),
-                        )
-                        .fit_to_exact_size(egui::vec2(42.0, 42.0))
-                        .corner_radius(10.0),
-                    );
+                // Brand Header (bounded height so it never stretches vertically in RTL)
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), 48.0),
+                    header_layout,
+                    |ui| {
+                        ui.add(
+                            egui::Image::from_bytes(
+                                "bytes://app_icon.png",
+                                include_bytes!("../../assets/icon.png"),
+                            )
+                            .fit_to_exact_size(egui::vec2(42.0, 42.0))
+                            .corner_radius(10.0),
+                        );
 
-                    ui.add_space(6.0);
-                    let text_align = if rtl {
-                        egui::Align::RIGHT
-                    } else {
-                        egui::Align::LEFT
-                    };
-                    ui.with_layout(egui::Layout::top_down(text_align), |ui| {
-                        ui.label(
-                            RichText::new(tr(lang, "app_title"))
-                                .family(title_font())
-                                .size(19.0)
-                                .color(Color32::from_rgb(241, 245, 249)),
-                        );
-                        ui.label(
-                            RichText::new(tr(lang, "app_subtitle"))
-                                .size(10.5)
-                                .color(Color32::from_rgb(100, 116, 139)),
-                        );
-                    });
-                });
+                        ui.add_space(6.0);
+                        let text_align = if rtl {
+                            egui::Align::RIGHT
+                        } else {
+                            egui::Align::LEFT
+                        };
+                        ui.with_layout(egui::Layout::top_down(text_align), |ui| {
+                            ui.label(
+                                RichText::new(tr(lang, "app_title"))
+                                    .family(title_font())
+                                    .size(19.0)
+                                    .color(Color32::from_rgb(241, 245, 249)),
+                            );
+                            ui.label(
+                                RichText::new(tr(lang, "app_subtitle"))
+                                    .size(10.5)
+                                    .color(Color32::from_rgb(100, 116, 139)),
+                            );
+                        });
+                    },
+                );
 
                 ui.add_space(18.0);
                 ui.separator();
@@ -521,6 +587,15 @@ impl eframe::App for AppState {
                     ActiveTab::ClassicUnlocker,
                     NavIcon::Key,
                     tr(lang, "tab_classic"),
+                    lang.is_rtl(),
+                );
+                ui.add_space(6.0);
+                sidebar_nav_item(
+                    ui,
+                    &mut self.tab,
+                    ActiveTab::About,
+                    NavIcon::Info,
+                    tr(lang, "tab_about"),
                     lang.is_rtl(),
                 );
 
@@ -601,6 +676,7 @@ impl eframe::App for AppState {
                 ActiveTab::ProxyUnlock => proxy_unlock_tab::render(ui, self, lang),
                 ActiveTab::VpnSettings => vpn_settings_tab::render(ui, self, lang),
                 ActiveTab::ClassicUnlocker => classic_unlocker_tab::render(ui, self, lang),
+                ActiveTab::About => about_tab::render(ui, self, lang),
             });
     }
 
@@ -614,6 +690,7 @@ enum NavIcon {
     Shield,
     Sliders,
     Key,
+    Info,
 }
 
 fn draw_nav_icon(painter: &egui::Painter, center: egui::Pos2, icon: NavIcon, color: Color32) {
@@ -667,6 +744,40 @@ fn draw_nav_icon(painter: &egui::Painter, center: egui::Pos2, icon: NavIcon, col
                 stroke,
             );
         }
+        NavIcon::Info => {
+            painter.circle_stroke(center, 7.0, stroke);
+            painter.circle_filled(egui::pos2(center.x, center.y - 3.2), 1.2, color);
+            painter.line_segment(
+                [
+                    egui::pos2(center.x, center.y - 0.5),
+                    egui::pos2(center.x, center.y + 4.0),
+                ],
+                stroke,
+            );
+        }
+    }
+}
+
+fn resolve_repo_dir() -> std::path::PathBuf {
+    if let Ok(cwd) = std::env::current_dir() {
+        if cwd.join(".git").is_dir() {
+            return cwd;
+        }
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    std::path::PathBuf::from(home).join("Downloads/mehran-unlocker")
+}
+
+fn run_git_cmd(repo: &std::path::Path, args: &[&str]) -> Result<String, String> {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .map_err(|e| format!("git failed: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).to_string())
     }
 }
 

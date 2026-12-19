@@ -14,6 +14,19 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     });
 }
 
+/// Horizontal row bounded to content height (never stretches vertically in RTL).
+fn rtl_row<R>(ui: &mut egui::Ui, rtl: bool, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.horizontal(|ui| {
+        if rtl {
+            ui.with_layout(Layout::right_to_left(Align::Center), add_contents)
+                .inner
+        } else {
+            add_contents(ui)
+        }
+    })
+    .inner
+}
+
 fn card_frame(accent: Option<Color32>) -> egui::Frame {
     egui::Frame::group(&egui::Style::default())
         .fill(Color32::from_rgb(18, 24, 34))
@@ -37,9 +50,9 @@ fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) {
 
 fn row_layout(rtl: bool) -> Layout {
     if rtl {
-        Layout::right_to_left(Align::Center)
+        Layout::right_to_left(Align::Min)
     } else {
-        Layout::left_to_right(Align::Center)
+        Layout::left_to_right(Align::Min)
     }
 }
 
@@ -65,71 +78,74 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
 
     card_frame(border_accent).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.with_layout(row_layout(rtl), |ui| {
-            // Compact Power Ring Button
-            let size = egui::vec2(106.0, 106.0);
-            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-            let hovered = response.hovered() && !busy;
+        ui.horizontal_top(|ui| {
+            let draw_power = |ui: &mut egui::Ui, state: &mut AppState| {
+                let size = egui::vec2(106.0, 106.0);
+                let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+                let hovered = response.hovered() && !busy;
 
-            let (ring_col, outer_glow, inner_glow, fill_col) = if busy {
-                (
-                    Color32::from_rgb(56, 189, 248),
-                    Color32::from_rgba_unmultiplied(56, 189, 248, 22),
-                    Color32::from_rgba_unmultiplied(56, 189, 248, 44),
-                    Color32::from_rgb(20, 34, 54),
-                )
-            } else if vpn_up {
-                (
-                    Color32::from_rgb(16, 185, 129),
-                    Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 42 } else { 24 }),
-                    Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 75 } else { 46 }),
-                    Color32::from_rgb(12, 48, 39),
-                )
-            } else {
-                (
-                    Color32::from_rgb(56, 189, 248),
-                    Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 38 } else { 18 }),
-                    Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 64 } else { 32 }),
-                    Color32::from_rgb(19, 30, 46),
-                )
+                let (ring_col, outer_glow, inner_glow, fill_col) = if busy {
+                    (
+                        Color32::from_rgb(56, 189, 248),
+                        Color32::from_rgba_unmultiplied(56, 189, 248, 22),
+                        Color32::from_rgba_unmultiplied(56, 189, 248, 44),
+                        Color32::from_rgb(20, 34, 54),
+                    )
+                } else if vpn_up {
+                    (
+                        Color32::from_rgb(16, 185, 129),
+                        Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 42 } else { 24 }),
+                        Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 75 } else { 46 }),
+                        Color32::from_rgb(12, 48, 39),
+                    )
+                } else {
+                    (
+                        Color32::from_rgb(56, 189, 248),
+                        Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 38 } else { 18 }),
+                        Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 64 } else { 32 }),
+                        Color32::from_rgb(19, 30, 46),
+                    )
+                };
+
+                let painter = ui.painter();
+                let center = rect.center();
+                painter.circle_filled(center, 50.0, outer_glow);
+                painter.circle_filled(center, 42.0, inner_glow);
+                painter.circle_filled(center, 36.0, fill_col);
+                painter.circle_stroke(center, 36.0, Stroke::new(2.4, ring_col));
+
+                painter.circle_stroke(center + egui::vec2(0.0, 2.0), 12.0, Stroke::new(2.6, ring_col));
+                painter.line_segment(
+                    [center - egui::vec2(0.0, 14.0), center - egui::vec2(0.0, 1.5)],
+                    Stroke::new(3.0, ring_col),
+                );
+
+                if response.clicked() && !busy {
+                    if !vpn_up {
+                        let params = ConnectParams {
+                            auto_location: state.auto_location,
+                            location_code: state.selected_location.clone(),
+                            mode: state.network_mode,
+                            enable_unlocker_proxy: state.enable_unlocker_proxy,
+                            enable_sign_in_unlock: state.enable_sign_in_unlock,
+                        };
+                        state.start_connect_and_unlock(params);
+                    } else {
+                        state.start_disconnect(false);
+                    }
+                }
             };
 
-            let painter = ui.painter();
-            let center = rect.center();
-            painter.circle_filled(center, 50.0, outer_glow);
-            painter.circle_filled(center, 42.0, inner_glow);
-            painter.circle_filled(center, 36.0, fill_col);
-            painter.circle_stroke(center, 36.0, Stroke::new(2.4, ring_col));
-
-            painter.circle_stroke(center + egui::vec2(0.0, 2.0), 12.0, Stroke::new(2.6, ring_col));
-            painter.line_segment(
-                [center - egui::vec2(0.0, 14.0), center - egui::vec2(0.0, 1.5)],
-                Stroke::new(3.0, ring_col),
-            );
-
-            if response.clicked() && !busy {
-                if !vpn_up {
-                    let params = ConnectParams {
-                        auto_location: state.auto_location,
-                        location_code: state.selected_location.clone(),
-                        mode: state.network_mode,
-                        enable_unlocker_proxy: state.enable_unlocker_proxy,
-                        enable_sign_in_unlock: state.enable_sign_in_unlock,
-                    };
-                    state.start_connect_and_unlock(params);
-                } else {
-                    state.start_disconnect(false);
-                }
+            if !rtl {
+                draw_power(ui, state);
+                ui.add_space(12.0);
             }
 
-            ui.add_space(12.0);
-
             let col_align = if rtl { Align::RIGHT } else { Align::LEFT };
-            ui.with_layout(Layout::top_down(col_align), |ui| {
-                ui.set_width(ui.available_width());
-
+            let info_w = (ui.available_width() - if rtl { 126.0 } else { 0.0 }).max(260.0);
+            ui.allocate_ui_with_layout(egui::vec2(info_w, 0.0), Layout::top_down(col_align), |ui| {
                 // Headline + Unlocker Badge
-                ui.with_layout(row_layout(rtl), |ui| {
+                rtl_row(ui, rtl, |ui| {
                     let headline = if vpn_up {
                         tr(lang, "vpn_connected")
                     } else {
@@ -223,7 +239,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     .inner_margin(egui::Margin::symmetric(10, 8))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.with_layout(row_layout(rtl), |ui| {
+                        rtl_row(ui, rtl, |ui| {
                             ui.label(
                                 RichText::new(tr(lang, "mode_title"))
                                     .size(12.0)
@@ -251,7 +267,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                             );
                         });
                         ui.add_space(6.0);
-                        ui.with_layout(row_layout(rtl), |ui| {
+                        rtl_row(ui, rtl, |ui| {
                             ui.checkbox(
                                 &mut state.enable_sign_in_unlock,
                                 RichText::new(tr(lang, "opt_signin_unlock")).size(12.0),
@@ -267,7 +283,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 ui.add_space(10.0);
 
                 // Action Row
-                ui.with_layout(row_layout(rtl), |ui| {
+                rtl_row(ui, rtl, |ui| {
                     let btn_label = if busy {
                         tr(lang, "btn_connecting")
                     } else if vpn_up {
@@ -320,6 +336,11 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     ui.label(RichText::new(err).color(Color32::from_rgb(248, 113, 113)));
                 }
             });
+
+            if rtl {
+                ui.add_space(12.0);
+                draw_power(ui, state);
+            }
         });
     });
 }
@@ -384,28 +405,26 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     let rtl = lang.is_rtl();
     card_frame(None).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.with_layout(row_layout(rtl), |ui| {
-            ui.label(
-                RichText::new(tr(lang, "location_title"))
-                    .family(title_font())
-                    .size(17.5)
-                    .color(Color32::from_rgb(241, 245, 249)),
-            );
-            if !state.locations.is_empty() {
-                ui.add_space(6.0);
-                pill(
-                    ui,
-                    &format!("{} {}", state.locations.len(), tr(lang, "servers_count")),
-                    Color32::from_rgb(28, 38, 54),
-                    Color32::from_rgb(148, 163, 184),
+        ui.horizontal(|ui| {
+            let loc_count = state.locations.len();
+            let draw_title = |ui: &mut egui::Ui| {
+                ui.label(
+                    RichText::new(tr(lang, "location_title"))
+                        .family(title_font())
+                        .size(17.5)
+                        .color(Color32::from_rgb(241, 245, 249)),
                 );
-            }
-            let opposite = if rtl {
-                Layout::left_to_right(Align::Center)
-            } else {
-                Layout::right_to_left(Align::Center)
+                if loc_count > 0 {
+                    ui.add_space(6.0);
+                    pill(
+                        ui,
+                        &format!("{loc_count} {}", tr(lang, "servers_count")),
+                        Color32::from_rgb(28, 38, 54),
+                        Color32::from_rgb(148, 163, 184),
+                    );
+                }
             };
-            ui.with_layout(opposite, |ui| {
+            let draw_ping = |ui: &mut egui::Ui, state: &mut AppState| {
                 if state.pinging {
                     ui.spinner();
                     ui.label(
@@ -427,7 +446,15 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                         state.trigger_ping_locations();
                     }
                 }
-            });
+            };
+
+            if rtl {
+                draw_ping(ui, state);
+                ui.with_layout(Layout::right_to_left(Align::Center), draw_title);
+            } else {
+                draw_title(ui);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| draw_ping(ui, state));
+            }
         });
         ui.add_space(10.0);
 
@@ -451,7 +478,7 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 .inner_margin(egui::Margin::symmetric(10, 7))
                 .show(&mut cols[0], |ui| {
                     ui.set_width(ui.available_width());
-                    ui.with_layout(row_layout(rtl), |ui| {
+                    rtl_row(ui, rtl, |ui| {
                         ui.checkbox(&mut state.auto_location, tr(lang, "auto_location"));
                     });
                 });
