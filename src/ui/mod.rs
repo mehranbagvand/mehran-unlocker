@@ -625,7 +625,7 @@ impl eframe::App for AppState {
             .frame(
                 egui::Frame::new()
                     .fill(Color32::from_rgb(12, 16, 23))
-                    .stroke(egui::Stroke::new(1.0, Color32::from_rgb(28, 37, 52)))
+                    .stroke(egui::Stroke::NONE)
                     .inner_margin(egui::Margin::symmetric(14, 18)),
             )
             .show(ui, |ui| {
@@ -733,7 +733,7 @@ impl eframe::App for AppState {
                             .color(Color32::from_rgb(226, 232, 240)),
                     )
                     .fill(Color32::from_rgb(22, 29, 41))
-                    .stroke(egui::Stroke::new(1.0, Color32::from_rgb(38, 49, 68)))
+                    .stroke(egui::Stroke::NONE)
                     .corner_radius(8.0)
                     .min_size(egui::vec2(ui.available_width(), 34.0));
                     if ui.add(lang_btn).clicked() {

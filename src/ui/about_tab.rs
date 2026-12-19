@@ -10,7 +10,7 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             // About Card
             egui::Frame::group(&egui::Style::default())
                 .fill(Color32::from_rgb(18, 24, 34))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(35, 46, 65)))
+                .stroke(Stroke::NONE)
                 .corner_radius(16.0)
                 .inner_margin(20.0)
                 .show(ui, |ui| {
@@ -89,7 +89,7 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             // Git Update Card
             egui::Frame::group(&egui::Style::default())
                 .fill(Color32::from_rgb(18, 24, 34))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(35, 46, 65)))
+                .stroke(Stroke::NONE)
                 .corner_radius(16.0)
                 .inner_margin(20.0)
                 .show(ui, |ui| {

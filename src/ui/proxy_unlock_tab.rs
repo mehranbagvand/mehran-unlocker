@@ -49,13 +49,10 @@ fn rtl_row<R>(ui: &mut egui::Ui, rtl: bool, add_contents: impl FnOnce(&mut egui:
     .inner
 }
 
-fn card_frame(accent: Option<Color32>) -> egui::Frame {
+fn card_frame(_accent: Option<Color32>) -> egui::Frame {
     egui::Frame::group(&egui::Style::default())
         .fill(Color32::from_rgb(18, 24, 34))
-        .stroke(Stroke::new(
-            1.0,
-            accent.unwrap_or_else(|| Color32::from_rgb(35, 46, 65)),
-        ))
+        .stroke(Stroke::NONE)
         .corner_radius(16.0)
         .inner_margin(20.0)
 }
@@ -71,7 +68,6 @@ fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) {
 }
 
 fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
-    let rtl = lang.is_rtl();
     let vpn_up = state
         .vpn_status
         .as_ref()
@@ -84,77 +80,73 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         .unwrap_or(false);
     let busy = state.orchestrator_rx.is_some();
 
-    let border_accent = if vpn_up {
-        Some(Color32::from_rgb(16, 130, 96))
-    } else {
-        Some(Color32::from_rgb(34, 52, 78))
-    };
-
-    card_frame(None).stroke(Stroke::NONE).show(ui, |ui| {
+    let hero_resp = card_frame(None).show(ui, |ui| {
         ui.set_width(ui.available_width());
+        let card_clip = ui.max_rect().expand(20.0);
+
         ui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
 
-            // Power Orb centered at the top
-            let size = egui::vec2(124.0, 124.0);
+            // Large Solid Power Orb with Radiating Concentric Ripple Rings
+            let size = egui::vec2(144.0, 144.0);
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
             let hovered = response.hovered() && !busy;
 
-            let (ring_col, outer_glow, inner_glow, fill_col) = if busy {
-                (
-                    Color32::from_rgb(56, 189, 248),
-                    Color32::from_rgba_unmultiplied(56, 189, 248, 28),
-                    Color32::from_rgba_unmultiplied(56, 189, 248, 52),
-                    Color32::from_rgb(18, 32, 52),
-                )
-            } else if vpn_up {
-                (
-                    Color32::from_rgb(16, 185, 129),
-                    Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 52 } else { 28 }),
-                    Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 88 } else { 52 }),
-                    Color32::from_rgb(10, 46, 37),
-                )
+            let orb_color = if vpn_up {
+                Color32::from_rgb(62, 232, 181)
+            } else if busy {
+                Color32::from_rgb(96, 165, 250)
+            } else if hovered {
+                Color32::from_rgb(76, 201, 248)
             } else {
-                (
-                    Color32::from_rgb(56, 189, 248),
-                    Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 46 } else { 22 }),
-                    Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 76 } else { 38 }),
-                    Color32::from_rgb(16, 26, 42),
-                )
+                Color32::from_rgb(56, 189, 248)
             };
 
-            let painter = ui.painter();
+            let painter = ui.painter().with_clip_rect(card_clip);
             let center = rect.center();
-            painter.circle_filled(center, 59.0, outer_glow);
-            painter.circle_stroke(
+
+            // Radiating concentric ripple rings
+            for (r, alpha) in [
+                (70.0, 95u8),
+                (92.0, 55),
+                (118.0, 32),
+                (148.0, 18),
+                (182.0, 10),
+            ] {
+                painter.circle_stroke(
+                    center,
+                    r,
+                    Stroke::new(
+                        1.1,
+                        Color32::from_rgba_unmultiplied(
+                            orb_color.r(),
+                            orb_color.g(),
+                            orb_color.b(),
+                            alpha,
+                        ),
+                    ),
+                );
+            }
+
+            // Soft glow behind the solid orb
+            painter.circle_filled(
                 center,
-                52.0,
-                Stroke::new(
-                    1.4,
-                    Color32::from_rgba_unmultiplied(ring_col.r(), ring_col.g(), ring_col.b(), 90),
+                64.0,
+                Color32::from_rgba_unmultiplied(
+                    orb_color.r(),
+                    orb_color.g(),
+                    orb_color.b(),
+                    if hovered { 48 } else { 30 },
                 ),
             );
-            painter.circle_filled(center, 46.0, inner_glow);
-            painter.circle_filled(center, 41.0, fill_col);
-            painter.circle_stroke(center, 41.0, Stroke::new(2.8, ring_col));
+            painter.circle_filled(center, 55.0, orb_color);
 
-            let icon_c = center - egui::vec2(0.0, 7.0);
-            painter.circle_stroke(icon_c + egui::vec2(0.0, 2.0), 12.0, Stroke::new(2.6, ring_col));
+            // Crisp pure-white power icon inside the solid orb
+            let icon_stroke = Stroke::new(3.6, Color32::WHITE);
+            painter.circle_stroke(center + egui::vec2(0.0, 3.0), 15.0, icon_stroke);
             painter.line_segment(
-                [icon_c - egui::vec2(0.0, 14.0), icon_c - egui::vec2(0.0, 1.5)],
-                Stroke::new(3.0, ring_col),
-            );
-            let orb_text = if vpn_up {
-                tr(lang, "orb_connected")
-            } else {
-                tr(lang, "orb_connect")
-            };
-            painter.text(
-                center + egui::vec2(0.0, 20.0),
-                egui::Align2::CENTER_CENTER,
-                orb_text,
-                egui::FontId::proportional(11.0),
-                ring_col,
+                [center - egui::vec2(0.0, 17.0), center - egui::vec2(0.0, 1.0)],
+                icon_stroke,
             );
 
             if response.clicked() && !busy {
@@ -171,6 +163,20 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     state.start_disconnect(false);
                 }
             }
+
+            let orb_caption = if busy {
+                tr(lang, "btn_connecting")
+            } else if vpn_up {
+                tr(lang, "orb_connected")
+            } else {
+                tr(lang, "orb_connect")
+            };
+            ui.label(
+                RichText::new(orb_caption)
+                    .family(title_font())
+                    .size(20.0)
+                    .color(orb_color),
+            );
 
             // Unlocker badge + active flag centered below Power Orb (headline removed)
             centered_row(ui, "hero_badge_row", |ui| {
@@ -284,6 +290,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             }
         });
     });
+    let _ = hero_resp;
 }
 
 fn compact_mode_pill(
@@ -298,14 +305,9 @@ fn compact_mode_pill(
     } else {
         Color32::from_rgb(30, 41, 59)
     };
-    let stroke = if selected {
-        Stroke::new(1.0, Color32::from_rgb(56, 189, 248))
-    } else {
-        Stroke::new(1.0, Color32::from_rgb(44, 57, 79))
-    };
     let btn = egui::Button::new(RichText::new(label).size(12.0).strong().color(Color32::WHITE))
         .fill(fill)
-        .stroke(stroke)
+        .stroke(Stroke::NONE)
         .corner_radius(8.0)
         .min_size(egui::vec2(0.0, 28.0));
     if ui.add(btn).clicked() {
@@ -366,7 +368,7 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                             .color(Color32::from_rgb(56, 189, 248)),
                     )
                     .fill(Color32::from_rgb(22, 34, 50))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(14, 116, 144)))
+                    .stroke(Stroke::NONE)
                     .corner_radius(8.0);
                     if ui.add(pbtn).clicked() {
                         state.trigger_ping_locations();
@@ -392,14 +394,7 @@ fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 } else {
                     Color32::from_rgb(24, 32, 46)
                 })
-                .stroke(Stroke::new(
-                    1.0,
-                    if state.auto_location {
-                        Color32::from_rgb(14, 116, 144)
-                    } else {
-                        Color32::from_rgb(36, 48, 68)
-                    },
-                ))
+                .stroke(Stroke::NONE)
                 .corner_radius(10.0)
                 .inner_margin(egui::Margin::symmetric(10, 7))
                 .show(&mut cols[0], |ui| {
@@ -477,15 +472,9 @@ fn render_location_row(
     } else {
         Color32::from_rgb(23, 31, 45)
     };
-    let stroke = if selected {
-        Stroke::new(1.2, Color32::from_rgb(56, 189, 248))
-    } else {
-        Stroke::new(1.0, Color32::from_rgb(33, 44, 62))
-    };
-
     let row_res = egui::Frame::new()
         .fill(fill)
-        .stroke(stroke)
+        .stroke(Stroke::NONE)
         .corner_radius(10.0)
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
