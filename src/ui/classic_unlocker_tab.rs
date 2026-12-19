@@ -1,5 +1,5 @@
 use ag_unlocker::ops::{Cap, Cmd};
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, Color32, RichText, Stroke};
 
 use crate::i18n::{tr, with_rtl_layout, Lang};
 use crate::ui::AppState;
@@ -7,17 +7,16 @@ use crate::ui::AppState;
 pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     with_rtl_layout(ui, lang, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.add_space(6.0);
             egui::Frame::group(&egui::Style::default())
-                .fill(Color32::from_rgb(24, 28, 36))
-                .stroke(egui::Stroke::new(1.0, Color32::from_rgb(48, 56, 72)))
-                .corner_radius(10.0)
-                .inner_margin(14.0)
+                .fill(Color32::from_rgb(20, 26, 36))
+                .stroke(Stroke::new(1.0, Color32::from_rgb(38, 49, 68)))
+                .corner_radius(14.0)
+                .inner_margin(16.0)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
                         RichText::new(tr(lang, "classic_title"))
-                            .size(16.0)
+                            .size(15.5)
                             .strong()
                             .color(Color32::from_rgb(226, 232, 240)),
                     );
@@ -69,10 +68,10 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
 
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Enable All").clicked() {
+                        if ui.button(tr(lang, "btn_enable_all")).clicked() {
                             state.worker.send(Cmd::EnableAll);
                         }
-                        if ui.button("Repair").clicked() {
+                        if ui.button(tr(lang, "btn_repair")).clicked() {
                             state.worker.send(Cmd::Repair);
                         }
                         if ui.button(tr(lang, "btn_refresh")).clicked() {
@@ -83,10 +82,10 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
 
             ui.add_space(10.0);
             egui::Frame::group(&egui::Style::default())
-                .fill(Color32::from_rgb(24, 28, 36))
-                .stroke(egui::Stroke::new(1.0, Color32::from_rgb(48, 56, 72)))
-                .corner_radius(10.0)
-                .inner_margin(14.0)
+                .fill(Color32::from_rgb(20, 26, 36))
+                .stroke(Stroke::new(1.0, Color32::from_rgb(38, 49, 68)))
+                .corner_radius(14.0)
+                .inner_margin(16.0)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     egui::ScrollArea::vertical()

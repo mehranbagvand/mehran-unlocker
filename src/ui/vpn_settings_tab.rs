@@ -1,4 +1,4 @@
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, Color32, RichText, Stroke};
 
 use crate::i18n::{tr, with_rtl_layout, Lang};
 use crate::ui::AppState;
@@ -6,29 +6,29 @@ use crate::ui::AppState;
 pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     with_rtl_layout(ui, lang, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.add_space(6.0);
-            render_network_settings_card(ui, state, lang);
-            ui.add_space(10.0);
-            render_warp_card(ui, state, lang);
-            ui.add_space(10.0);
-            render_routing_card(ui, state, lang);
-            ui.add_space(10.0);
-            render_accounts_card(ui, state, lang);
+            ui.columns(2, |cols| {
+                render_network_settings_card(&mut cols[0], state, lang);
+                cols[0].add_space(10.0);
+                render_routing_card(&mut cols[0], state, lang);
+
+                render_warp_card(&mut cols[1], state, lang);
+                cols[1].add_space(10.0);
+                render_accounts_card(&mut cols[1], state, lang);
+            });
             ui.add_space(10.0);
             render_tun_programs_card(ui, state, lang);
             ui.add_space(10.0);
             render_logs_card(ui, state, lang);
-            ui.add_space(8.0);
         });
     });
 }
 
 fn card_frame() -> egui::Frame {
     egui::Frame::group(&egui::Style::default())
-        .fill(Color32::from_rgb(24, 28, 36))
-        .stroke(egui::Stroke::new(1.0, Color32::from_rgb(48, 56, 72)))
-        .corner_radius(10.0)
-        .inner_margin(14.0)
+        .fill(Color32::from_rgb(20, 26, 36))
+        .stroke(Stroke::new(1.0, Color32::from_rgb(38, 49, 68)))
+        .corner_radius(14.0)
+        .inner_margin(16.0)
 }
 
 fn render_network_settings_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
@@ -37,7 +37,7 @@ fn render_network_settings_card(ui: &mut egui::Ui, state: &mut AppState, lang: L
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(tr(lang, "vpn_net_title"))
-                    .size(16.0)
+                    .size(15.5)
                     .strong()
                     .color(Color32::from_rgb(226, 232, 240)),
             );
@@ -45,14 +45,14 @@ fn render_network_settings_card(ui: &mut egui::Ui, state: &mut AppState, lang: L
                 state.refresh_vpn_all();
             }
         });
-        ui.add_space(6.0);
+        ui.add_space(8.0);
 
         ui.horizontal(|ui| {
-            ui.label("Proxy Listen:");
+            ui.label(tr(lang, "listen_addr"));
             ui.text_edit_singleline(&mut state.vpn_cfg_edit.proxy_listen);
         });
         ui.horizontal(|ui| {
-            ui.label("Transport:");
+            ui.label(tr(lang, "transport_label"));
             egui::ComboBox::from_id_salt("transport_combo")
                 .selected_text(&state.vpn_cfg_edit.transport)
                 .show_ui(ui, |ui| {
@@ -60,7 +60,7 @@ fn render_network_settings_card(ui: &mut egui::Ui, state: &mut AppState, lang: L
                         ui.selectable_value(&mut state.vpn_cfg_edit.transport, t.to_string(), t);
                     }
                 });
-            ui.label("IP Version:");
+            ui.label(tr(lang, "ip_ver_label"));
             egui::ComboBox::from_id_salt("ipver_combo")
                 .selected_text(&state.vpn_cfg_edit.ip_version)
                 .show_ui(ui, |ui| {
@@ -70,13 +70,13 @@ fn render_network_settings_card(ui: &mut egui::Ui, state: &mut AppState, lang: L
                 });
         });
 
-        ui.checkbox(&mut state.vpn_cfg_edit.api_relay_enabled, "API Relay");
-        ui.checkbox(&mut state.vpn_cfg_edit.shared_relay_enabled, "Shared Relay");
-        ui.checkbox(&mut state.vpn_cfg_edit.warp_enabled, "WARP Enabled");
-        ui.checkbox(&mut state.vpn_cfg_edit.routing_enabled, "Split-Tunnel Routing Enabled");
+        ui.checkbox(&mut state.vpn_cfg_edit.api_relay_enabled, tr(lang, "api_relay_lbl"));
+        ui.checkbox(&mut state.vpn_cfg_edit.shared_relay_enabled, tr(lang, "shared_relay_lbl"));
+        ui.checkbox(&mut state.vpn_cfg_edit.warp_enabled, tr(lang, "warp_enabled_lbl"));
+        ui.checkbox(&mut state.vpn_cfg_edit.routing_enabled, tr(lang, "routing_enabled_lbl"));
 
         ui.horizontal(|ui| {
-            ui.label("API Relay ECH:");
+            ui.label("ECH:");
             egui::ComboBox::from_id_salt("ech_combo")
                 .selected_text(&state.vpn_cfg_edit.api_relay_ech)
                 .show_ui(ui, |ui| {
@@ -94,15 +94,15 @@ fn render_network_settings_card(ui: &mut egui::Ui, state: &mut AppState, lang: L
                 });
         });
 
-        ui.checkbox(&mut state.vpn_cfg_edit.upstream_proxy_enabled, "Upstream Proxy");
+        ui.checkbox(&mut state.vpn_cfg_edit.upstream_proxy_enabled, tr(lang, "upstream_proxy_lbl"));
         if state.vpn_cfg_edit.upstream_proxy_enabled {
             ui.horizontal(|ui| {
-                ui.label("Upstream URL:");
+                ui.label("URL:");
                 ui.text_edit_singleline(&mut state.vpn_cfg_edit.upstream_proxy);
             });
         }
 
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui.button(tr(lang, "btn_save")).clicked() {
                 state.save_vpn_settings();
@@ -119,11 +119,11 @@ fn render_warp_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(tr(lang, "warp_title"))
-                .size(16.0)
+                .size(15.5)
                 .strong()
                 .color(Color32::from_rgb(226, 232, 240)),
         );
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         if let Some(w) = &state.warp_info {
             ui.label(format!(
                 "Available: {} | Active: {} | Colo: {} ({}) | Latency: {}",
@@ -133,11 +133,12 @@ fn render_warp_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 ui.label(format!("Exit: {}", w.exit));
             }
         }
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button("Test WARP").clicked() {
+            if ui.button(tr(lang, "btn_test_warp")).clicked() {
                 state.test_warp();
             }
-            if ui.button("Clear WARP").clicked() {
+            if ui.button(tr(lang, "btn_clear_warp")).clicked() {
                 state.clear_warp();
             }
         });
@@ -149,19 +150,20 @@ fn render_routing_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(tr(lang, "routing_title"))
-                .size(16.0)
+                .size(15.5)
                 .strong()
                 .color(Color32::from_rgb(226, 232, 240)),
         );
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         if let Some(r) = &state.routing_info {
             ui.label(format!(
                 "Enabled: {} | Region: {} | Source: {}",
                 r.enabled, r.region, r.source
             ));
-            ui.label(format!("Direct rules: {}", r.direct.join(", ")));
+            ui.label(format!("Direct: {}", r.direct.join(", ")));
         }
-        if ui.button("Update Routing Rules").clicked() {
+        ui.add_space(6.0);
+        if ui.button(tr(lang, "btn_update_routing")).clicked() {
             state.update_routing();
         }
     });
@@ -172,11 +174,11 @@ fn render_accounts_card(ui: &mut egui::Ui, state: &AppState, lang: Lang) {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(tr(lang, "accounts_title"))
-                .size(16.0)
+                .size(15.5)
                 .strong()
                 .color(Color32::from_rgb(226, 232, 240)),
         );
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         if let Some(acc) = &state.accounts_info {
             for a in &acc.accounts {
                 ui.label(format!(
@@ -197,14 +199,23 @@ fn render_tun_programs_card(ui: &mut egui::Ui, state: &AppState, lang: Lang) {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(tr(lang, "tun_title"))
-                .size(16.0)
+                .size(15.5)
                 .strong()
                 .color(Color32::from_rgb(226, 232, 240)),
         );
         ui.add_space(4.0);
-        for p in state.tun_programs.iter().take(12) {
-            ui.label(format!("{} — {}", p.name, p.path));
-        }
+        egui::ScrollArea::vertical()
+            .id_salt("tun_programs_scroll")
+            .max_height(110.0)
+            .show(ui, |ui| {
+                for p in state.tun_programs.iter().take(20) {
+                    ui.label(
+                        RichText::new(format!("{} — {}", p.name, p.path))
+                            .size(12.0)
+                            .color(Color32::from_rgb(148, 163, 184)),
+                    );
+                }
+            });
     });
 }
 
@@ -214,11 +225,11 @@ fn render_logs_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(tr(lang, "logs_title"))
-                    .size(16.0)
+                    .size(15.5)
                     .strong()
                     .color(Color32::from_rgb(226, 232, 240)),
             );
-            if ui.button("Test DNS").clicked() {
+            if ui.button(tr(lang, "btn_test_dns")).clicked() {
                 state.test_dns();
             }
         });
