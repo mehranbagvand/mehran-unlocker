@@ -1,0 +1,20 @@
+[package]
+name = "mehran_unlocker"
+version = "1.0.0"
+edition = "2021"
+description = "Mehran Unlocker — Unified VPN, Proxy & Sign-in Unlocker"
+authors = ["Mehran Bagvand"]
+
+[dependencies]
+ag_unlocker = { path = "upstream/unlocker" }
+eframe = { version = "0.36", features = ["glow"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

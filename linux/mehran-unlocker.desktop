@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Mehran Unlocker
+Name[fa]=مهران آنلاکر
+Comment=Unified VPN, Proxy & Sign-in Unlocker by Mehran Bagvand
+Exec=__INSTALL_DIR__/mehran_unlocker
+Icon=__INSTALL_DIR__/icon.png
+Terminal=false
+Categories=Network;Utility;
+StartupWMClass=Mehran Unlocker
