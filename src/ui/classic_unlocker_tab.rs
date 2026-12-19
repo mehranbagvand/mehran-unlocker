@@ -6,12 +6,13 @@ use crate::ui::AppState;
 
 pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     with_rtl_layout(ui, lang, |ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
         egui::ScrollArea::vertical().show(ui, |ui| {
             egui::Frame::group(&egui::Style::default())
                 .fill(Color32::from_rgb(20, 26, 36))
                 .stroke(Stroke::new(1.0, Color32::from_rgb(38, 49, 68)))
                 .corner_radius(14.0)
-                .inner_margin(16.0)
+                .inner_margin(20.0)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(

@@ -35,7 +35,7 @@ fn card_frame(accent: Option<Color32>) -> egui::Frame {
             accent.unwrap_or_else(|| Color32::from_rgb(35, 46, 65)),
         ))
         .corner_radius(16.0)
-        .inner_margin(16.0)
+        .inner_margin(20.0)
 }
 
 fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) {
@@ -166,7 +166,9 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             let col_align = if rtl { Align::RIGHT } else { Align::LEFT };
             let info_w = (ui.available_width() - if rtl { 148.0 } else { 0.0 }).max(260.0);
             ui.allocate_ui_with_layout(egui::vec2(info_w, 0.0), Layout::top_down(col_align), |ui| {
-                // Headline + Unlocker Badge
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
+
+                // Minimal Headline + Unlocker Badge
                 rtl_row(ui, rtl, |ui| {
                     let headline = if vpn_up {
                         tr(lang, "vpn_connected")
@@ -184,7 +186,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     ui.label(
                         RichText::new(headline)
                             .family(title_font())
-                            .size(20.0)
+                            .size(22.0)
                             .color(headline_col),
                     );
                     ui.add_space(6.0);
@@ -205,9 +207,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     }
                 });
 
-                ui.add_space(8.0);
-
-                // 4 Compact Metric Tiles
+                // Minimal single-line summary instead of 4 heavy boxes
                 let loc_val = state
                     .vpn_status
                     .as_ref()
@@ -232,130 +232,68 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     .as_ref()
                     .map(|s| s.proxy_addr())
                     .unwrap_or_else(|| "127.0.0.1:10808".to_string());
-                let proto_val = state
-                    .vpn_status
-                    .as_ref()
-                    .map(|s| {
-                        if s.proxy.transport.is_empty() {
-                            "H2".to_string()
-                        } else {
-                            s.proxy.transport.to_uppercase()
-                        }
-                    })
-                    .unwrap_or_else(|| "H2".to_string());
 
-                ui.columns(4, |cols| {
-                    metric_tile(&mut cols[0], tr(lang, "active_location"), &loc_val, rtl);
-                    metric_tile(&mut cols[1], tr(lang, "exit_ip"), &ip_val, rtl);
-                    metric_tile(&mut cols[2], tr(lang, "proxy_port"), &proxy_val, rtl);
-                    metric_tile(&mut cols[3], tr(lang, "transport_label"), &proto_val, rtl);
+                rtl_row(ui, rtl, |ui| {
+                    minimal_stat(ui, tr(lang, "active_location"), &loc_val);
+                    ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
+                    minimal_stat(ui, tr(lang, "exit_ip"), &ip_val);
+                    ui.label(RichText::new("•").color(Color32::from_rgb(71, 85, 105)));
+                    minimal_stat(ui, tr(lang, "proxy_port"), &proxy_val);
                 });
 
-                ui.add_space(10.0);
-
-                // Compact Network Mode + Unlock Toggles inside Hero Card
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(22, 29, 42))
-                    .stroke(Stroke::new(1.0, Color32::from_rgb(35, 46, 65)))
-                    .corner_radius(10.0)
-                    .inner_margin(egui::Margin::symmetric(10, 8))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        rtl_row(ui, rtl, |ui| {
-                            ui.label(
-                                RichText::new(tr(lang, "mode_title"))
-                                    .size(12.0)
-                                    .strong()
-                                    .color(Color32::from_rgb(148, 163, 184)),
-                            );
-                            ui.add_space(6.0);
-                            compact_mode_pill(
-                                ui,
-                                &mut state.network_mode,
-                                NetworkMode::SystemProxy,
-                                tr(lang, "mode_sys_proxy"),
-                            );
-                            compact_mode_pill(
-                                ui,
-                                &mut state.network_mode,
-                                NetworkMode::Tun,
-                                tr(lang, "mode_tun"),
-                            );
-                            compact_mode_pill(
-                                ui,
-                                &mut state.network_mode,
-                                NetworkMode::LocalProxyOnly,
-                                tr(lang, "mode_local"),
-                            );
-                        });
-                        ui.add_space(6.0);
-                        rtl_row(ui, rtl, |ui| {
-                            ui.checkbox(
-                                &mut state.enable_sign_in_unlock,
-                                RichText::new(tr(lang, "opt_signin_unlock")).size(12.0),
-                            );
-                            ui.add_space(10.0);
-                            ui.checkbox(
-                                &mut state.enable_unlocker_proxy,
-                                RichText::new(tr(lang, "opt_bind_proxy")).size(12.0),
-                            );
-                        });
-                    });
-
-                ui.add_space(10.0);
-
-                // Action Row
+                // Minimal segmented Network Mode + inline Unlock toggles
                 rtl_row(ui, rtl, |ui| {
-                    let btn_label = if busy {
-                        tr(lang, "btn_connecting")
-                    } else if vpn_up {
-                        tr(lang, "btn_disconnect")
-                    } else {
-                        tr(lang, "btn_connect_unlock")
-                    };
-                    let btn_fill = if vpn_up {
-                        Color32::from_rgb(220, 38, 38)
-                    } else {
-                        Color32::from_rgb(16, 185, 129)
-                    };
-                    ui.add_enabled_ui(!busy, |ui| {
-                        let btn = egui::Button::new(
-                            RichText::new(btn_label).size(14.0).strong().color(Color32::WHITE),
-                        )
-                        .fill(btn_fill)
-                        .corner_radius(10.0)
-                        .min_size(egui::vec2(176.0, 36.0));
-                        if ui.add(btn).clicked() {
-                            if !vpn_up {
-                                let params = ConnectParams {
-                                    auto_location: state.auto_location,
-                                    location_code: state.selected_location.clone(),
-                                    mode: state.network_mode,
-                                    enable_unlocker_proxy: state.enable_unlocker_proxy,
-                                    enable_sign_in_unlock: state.enable_sign_in_unlock,
-                                };
-                                state.start_connect_and_unlock(params);
-                            } else {
-                                state.start_disconnect(false);
-                            }
-                        }
-                    });
+                    compact_mode_pill(
+                        ui,
+                        &mut state.network_mode,
+                        NetworkMode::SystemProxy,
+                        tr(lang, "mode_sys_proxy"),
+                    );
+                    compact_mode_pill(
+                        ui,
+                        &mut state.network_mode,
+                        NetworkMode::Tun,
+                        tr(lang, "mode_tun"),
+                    );
+                    compact_mode_pill(
+                        ui,
+                        &mut state.network_mode,
+                        NetworkMode::LocalProxyOnly,
+                        tr(lang, "mode_local"),
+                    );
+                });
 
-                    if busy {
-                        ui.add_space(6.0);
+                rtl_row(ui, rtl, |ui| {
+                    ui.checkbox(
+                        &mut state.enable_sign_in_unlock,
+                        RichText::new(tr(lang, "opt_signin_unlock"))
+                            .size(12.0)
+                            .color(Color32::from_rgb(203, 213, 225)),
+                    );
+                    ui.add_space(12.0);
+                    ui.checkbox(
+                        &mut state.enable_unlocker_proxy,
+                        RichText::new(tr(lang, "opt_bind_proxy"))
+                            .size(12.0)
+                            .color(Color32::from_rgb(203, 213, 225)),
+                    );
+                });
+
+                if busy {
+                    rtl_row(ui, rtl, |ui| {
                         ui.spinner();
                         if let Some(step) = &state.orchestrator_progress {
                             ui.label(
                                 RichText::new(tr(lang, step_key(step)))
+                                    .size(12.5)
                                     .color(Color32::from_rgb(96, 165, 250)),
                             );
                         }
-                    }
-                });
+                    });
+                }
 
                 if let Some(err) = &state.last_error {
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(err).color(Color32::from_rgb(248, 113, 113)));
+                    ui.label(RichText::new(err).size(12.0).color(Color32::from_rgb(248, 113, 113)));
                 }
             });
 
@@ -394,33 +332,18 @@ fn compact_mode_pill(
     }
 }
 
-fn metric_tile(ui: &mut egui::Ui, label: &str, value: &str, rtl: bool) {
-    let align = if rtl { Align::RIGHT } else { Align::LEFT };
-    egui::Frame::new()
-        .fill(Color32::from_rgb(23, 30, 44))
-        .stroke(Stroke::new(1.0, Color32::from_rgb(35, 47, 67)))
-        .corner_radius(10.0)
-        .inner_margin(egui::Margin::symmetric(10, 7))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.with_layout(Layout::top_down(align), |ui| {
-                ui.label(
-                    RichText::new(label)
-                        .size(10.5)
-                        .color(Color32::from_rgb(148, 163, 184)),
-                );
-                ui.add_space(2.0);
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(value)
-                            .size(12.5)
-                            .strong()
-                            .color(Color32::from_rgb(241, 245, 249)),
-                    )
-                    .truncate(),
-                );
-            });
-        });
+fn minimal_stat(ui: &mut egui::Ui, label: &str, value: &str) {
+    ui.label(
+        RichText::new(format!("{label}: "))
+            .size(12.0)
+            .color(Color32::from_rgb(148, 163, 184)),
+    );
+    ui.label(
+        RichText::new(value)
+            .size(12.5)
+            .strong()
+            .color(Color32::from_rgb(241, 245, 249)),
+    );
 }
 
 fn render_location_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
