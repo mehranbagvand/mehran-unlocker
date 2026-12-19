@@ -74,6 +74,22 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                                     "https://github.com/mehranbagvand/mehran-unlocker",
                                     "https://github.com/mehranbagvand/mehran-unlocker",
                                 );
+                                ui.add_space(10.0);
+                                let donate_btn = egui::Button::new(
+                                    RichText::new(tr(lang, "btn_donate"))
+                                        .size(13.0)
+                                        .strong()
+                                        .color(Color32::WHITE),
+                                )
+                                .fill(Color32::from_rgb(225, 29, 72))
+                                .stroke(Stroke::NONE)
+                                .corner_radius(10.0)
+                                .min_size(egui::vec2(190.0, 34.0));
+                                if ui.add(donate_btn).clicked() {
+                                    ui.ctx().open_url(egui::OpenUrl::new_tab(
+                                        "https://donito.me/mehranBagvand",
+                                    ));
+                                }
                             },
                         );
 

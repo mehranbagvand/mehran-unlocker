@@ -311,6 +311,8 @@ pub fn tr(lang: Lang, key: &'static str) -> &'static str {
         (Lang::En, "about_title") => "About Mehran Unlocker",
         (Lang::Fa, "about_desc") => "ابزار یکپارچه فیلترشکن، پروکسی، تونل و آنلاک ورود — طراحی و توسعه توسط مهران بگوند",
         (Lang::En, "about_desc") => "Unified VPN, Proxy, Tunnel & Sign-in Unlocker — Designed & built by Mehran Bagvand",
+        (Lang::Fa, "btn_donate") => "حمایت مالی از پروژه (دونیتو)",
+        (Lang::En, "btn_donate") => "Donate / Support Project (Donito)",
         (Lang::Fa, "update_title") => "بروزرسانی مستقیم از گیت‌هاب",
         (Lang::En, "update_title") => "Update from GitHub",
         (Lang::Fa, "btn_check_update") => "بررسی آپدیت",
