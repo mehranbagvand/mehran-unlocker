@@ -201,6 +201,8 @@ pub struct AccountItem {
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
+    pub active: bool,
+    #[serde(default)]
     pub quota_unlimited: Option<bool>,
     #[serde(default)]
     pub status: Option<String>,
@@ -422,6 +424,43 @@ impl VpnClient {
 
     pub fn app_exit(&self) -> Result<Value, String> {
         self.request("POST", "/api/app/exit", Some(&json!({})))
+    }
+
+    pub fn signin_email(&self, email: &str, password: &str) -> Result<Value, String> {
+        self.request(
+            "POST",
+            "/api/signin",
+            Some(&json!({ "email": email, "password": password })),
+        )
+    }
+
+    pub fn signin_step(&self, id: &str, value: &str) -> Result<Value, String> {
+        let ep = format!("/api/signin/{id}");
+        self.request("POST", &ep, Some(&json!({ "value": value })))
+    }
+
+    pub fn signin_browser(&self) -> Result<Value, String> {
+        self.request("POST", "/api/signin/browser", Some(&json!({})))
+    }
+
+    pub fn activate_account(&self, id: &str) -> Result<Value, String> {
+        let ep = format!("/api/accounts/{id}/activate");
+        self.request("POST", &ep, Some(&json!({})))
+    }
+
+    pub fn set_account_enabled(&self, id: &str, enabled: bool) -> Result<Value, String> {
+        let ep = format!("/api/accounts/{id}/enabled");
+        self.request("POST", &ep, Some(&json!({ "enabled": enabled })))
+    }
+
+    pub fn refresh_account(&self, id: &str) -> Result<Value, String> {
+        let ep = format!("/api/accounts/{id}/refresh");
+        self.request("POST", &ep, Some(&json!({})))
+    }
+
+    pub fn delete_account(&self, id: &str) -> Result<Value, String> {
+        let ep = format!("/api/accounts/{id}");
+        self.request("DELETE", &ep, None)
     }
 }
 

@@ -75,6 +75,7 @@ pub enum BgResult {
     TunPrograms(Result<Vec<TunProgram>, String>),
     Logs(Result<Vec<String>, String>),
     DnsTest(Result<String, String>),
+    SignIn(Result<Value, String>),
     GitResult(Result<String, String>),
     ActionError(String),
 }
@@ -113,6 +114,12 @@ pub struct AppState {
     pub status_in_flight: bool,
     pub git_busy: bool,
     pub git_status_msg: Option<String>,
+    pub signin_email: String,
+    pub signin_password: String,
+    pub signin_code: String,
+    pub signin_session_id: Option<String>,
+    pub signin_busy: bool,
+    pub signin_message: Option<String>,
     pub bg_tx: Sender<BgResult>,
     pub bg_rx: Receiver<BgResult>,
 
@@ -171,6 +178,12 @@ impl AppState {
             status_in_flight: false,
             git_busy: false,
             git_status_msg: None,
+            signin_email: String::new(),
+            signin_password: String::new(),
+            signin_code: String::new(),
+            signin_session_id: None,
+            signin_busy: false,
+            signin_message: None,
             bg_tx,
             bg_rx,
             orchestrator_rx: None,
@@ -231,6 +244,36 @@ impl AppState {
                 BgResult::TunPrograms(Ok(t)) => self.tun_programs = t,
                 BgResult::Logs(Ok(l)) => self.vpn_logs = l,
                 BgResult::DnsTest(Ok(msg)) => self.vpn_logs.push(msg),
+                BgResult::SignIn(r) => {
+                    self.signin_busy = false;
+                    match r {
+                        Ok(v) => {
+                            let id = v.get("id").and_then(|x| x.as_str()).map(|s| s.to_string());
+                            let state_str = v.get("state").and_then(|x| x.as_str()).unwrap_or("");
+                            let msg = v
+                                .get("message")
+                                .or_else(|| v.get("prompt"))
+                                .or_else(|| v.get("error"))
+                                .and_then(|x| x.as_str())
+                                .unwrap_or(state_str);
+                            if state_str == "done" || state_str == "complete" {
+                                self.signin_session_id = None;
+                                self.signin_password.clear();
+                                self.signin_code.clear();
+                                self.signin_message = Some("Signed in successfully.".to_string());
+                                self.refresh_vpn_all();
+                            } else {
+                                if let Some(sid) = id {
+                                    self.signin_session_id = Some(sid);
+                                }
+                                if !msg.is_empty() {
+                                    self.signin_message = Some(msg.to_string());
+                                }
+                            }
+                        }
+                        Err(e) => self.signin_message = Some(e),
+                    }
+                }
                 BgResult::GitResult(r) => {
                     self.git_busy = false;
                     match r {
@@ -414,6 +457,81 @@ impl AppState {
             Err(e) => {
                 let _ = tx.send(BgResult::ActionError(e));
             }
+        });
+    }
+
+    pub fn start_signin_email(&mut self) {
+        if self.signin_busy {
+            return;
+        }
+        self.signin_busy = true;
+        self.signin_message = None;
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        let email = self.signin_email.trim().to_string();
+        let pass = self.signin_password.clone();
+        thread::spawn(move || {
+            let _ = tx.send(BgResult::SignIn(client.signin_email(&email, &pass)));
+        });
+    }
+
+    pub fn start_signin_browser(&mut self) {
+        if self.signin_busy {
+            return;
+        }
+        self.signin_busy = true;
+        self.signin_message = None;
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        thread::spawn(move || {
+            let _ = tx.send(BgResult::SignIn(client.signin_browser()));
+        });
+    }
+
+    pub fn submit_signin_code(&mut self) {
+        let Some(sid) = self.signin_session_id.clone() else {
+            return;
+        };
+        if self.signin_busy {
+            return;
+        }
+        self.signin_busy = true;
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        let code = self.signin_code.trim().to_string();
+        thread::spawn(move || {
+            let _ = tx.send(BgResult::SignIn(client.signin_step(&sid, &code)));
+        });
+    }
+
+    pub fn activate_account(&mut self, id: &str) {
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        let id = id.to_string();
+        thread::spawn(move || {
+            let _ = client.activate_account(&id);
+            let _ = tx.send(BgResult::Accounts(client.get_accounts()));
+            let _ = tx.send(BgResult::Status(client.get_status()));
+        });
+    }
+
+    pub fn refresh_account(&mut self, id: &str) {
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        let id = id.to_string();
+        thread::spawn(move || {
+            let _ = client.refresh_account(&id);
+            let _ = tx.send(BgResult::Accounts(client.get_accounts()));
+        });
+    }
+
+    pub fn delete_account(&mut self, id: &str) {
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        let id = id.to_string();
+        thread::spawn(move || {
+            let _ = client.delete_account(&id);
+            let _ = tx.send(BgResult::Accounts(client.get_accounts()));
         });
     }
 
@@ -627,14 +745,13 @@ impl eframe::App for AppState {
                         self.lang = self.lang.toggle();
                     }
 
-                    ui.add_space(8.0);
+                    ui.add_space(6.0);
                     egui::Frame::new()
                         .fill(Color32::from_rgb(18, 24, 34))
                         .stroke(egui::Stroke::new(1.0, Color32::from_rgb(32, 42, 58)))
-                        .corner_radius(10.0)
-                        .inner_margin(egui::Margin::symmetric(10, 8))
+                        .corner_radius(14.0)
+                        .inner_margin(egui::Margin::symmetric(10, 4))
                         .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
                             let status_layout = if rtl {
                                 egui::Layout::right_to_left(egui::Align::Center)
                             } else {
@@ -647,22 +764,22 @@ impl eframe::App for AppState {
                                     Color32::from_rgb(148, 163, 184)
                                 };
                                 let (dot_rect, _) = ui.allocate_exact_size(
-                                    egui::vec2(10.0, 10.0),
+                                    egui::vec2(8.0, 8.0),
                                     egui::Sense::hover(),
                                 );
-                                ui.painter().circle_filled(dot_rect.center(), 4.5, dot_col);
+                                ui.painter().circle_filled(dot_rect.center(), 3.5, dot_col);
                                 ui.label(
                                     RichText::new(if vpn_up {
                                         tr(lang, "vpn_connected")
                                     } else {
                                         tr(lang, "vpn_ready")
                                     })
-                                    .size(12.0)
+                                    .size(11.0)
                                     .color(Color32::from_rgb(203, 213, 225)),
                                 );
                             });
                         });
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
                 });
             });
 

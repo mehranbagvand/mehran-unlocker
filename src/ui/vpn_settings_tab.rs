@@ -169,7 +169,7 @@ fn render_routing_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     });
 }
 
-fn render_accounts_card(ui: &mut egui::Ui, state: &AppState, lang: Lang) {
+fn render_accounts_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(
@@ -180,16 +180,87 @@ fn render_accounts_card(ui: &mut egui::Ui, state: &AppState, lang: Lang) {
         );
         ui.add_space(6.0);
         if let Some(acc) = &state.accounts_info {
-            for a in &acc.accounts {
-                ui.label(format!(
-                    "{} | enabled={} | unlimited={}",
-                    a.email,
-                    a.enabled,
-                    a.quota_unlimited.unwrap_or(false)
-                ));
+            let items = acc.accounts.clone();
+            for a in items {
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(24, 32, 46))
+                    .corner_radius(8.0)
+                    .inner_margin(egui::Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let badge = if a.active { "● " } else { "○ " };
+                            let col = if a.active {
+                                Color32::from_rgb(52, 211, 153)
+                            } else {
+                                Color32::from_rgb(148, 163, 184)
+                            };
+                            ui.label(RichText::new(format!("{badge}{}", a.email)).color(col).strong());
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.small_button(tr(lang, "btn_delete")).clicked() {
+                                    state.delete_account(&a.id);
+                                }
+                                if ui.small_button(tr(lang, "btn_refresh")).clicked() {
+                                    state.refresh_account(&a.id);
+                                }
+                                if !a.active && ui.small_button(tr(lang, "btn_activate")).clicked() {
+                                    state.activate_account(&a.id);
+                                }
+                            });
+                        });
+                    });
+                ui.add_space(4.0);
             }
         } else {
             ui.label("-");
+        }
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(tr(lang, "signin_title"))
+                .size(13.5)
+                .strong()
+                .color(Color32::from_rgb(56, 189, 248)),
+        );
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(tr(lang, "email_lbl"));
+            ui.text_edit_singleline(&mut state.signin_email);
+        });
+        ui.horizontal(|ui| {
+            ui.label(tr(lang, "password_lbl"));
+            ui.add(egui::TextEdit::singleline(&mut state.signin_password).password(true));
+        });
+
+        if state.signin_session_id.is_some() {
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "code_lbl"));
+                ui.text_edit_singleline(&mut state.signin_code);
+                if ui.button(tr(lang, "btn_submit_code")).clicked() {
+                    state.submit_signin_code();
+                }
+            });
+        }
+
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(!state.signin_busy, |ui| {
+                if ui.button(tr(lang, "btn_signin_email")).clicked() {
+                    state.start_signin_email();
+                }
+                if ui.button(tr(lang, "btn_signin_browser")).clicked() {
+                    state.start_signin_browser();
+                }
+            });
+            if state.signin_busy {
+                ui.spinner();
+            }
+        });
+        if let Some(msg) = &state.signin_message {
+            ui.add_space(4.0);
+            ui.label(RichText::new(msg).size(12.0).color(Color32::from_rgb(253, 224, 71)));
         }
     });
 }

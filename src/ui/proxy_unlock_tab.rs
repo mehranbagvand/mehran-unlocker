@@ -48,14 +48,6 @@ fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) {
         });
 }
 
-fn row_layout(rtl: bool) -> Layout {
-    if rtl {
-        Layout::right_to_left(Align::Min)
-    } else {
-        Layout::left_to_right(Align::Min)
-    }
-}
-
 fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     let rtl = lang.is_rtl();
     let vpn_up = state
@@ -80,44 +72,74 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.set_width(ui.available_width());
         ui.horizontal_top(|ui| {
             let draw_power = |ui: &mut egui::Ui, state: &mut AppState| {
-                let size = egui::vec2(106.0, 106.0);
+                let size = egui::vec2(128.0, 128.0);
                 let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
                 let hovered = response.hovered() && !busy;
 
                 let (ring_col, outer_glow, inner_glow, fill_col) = if busy {
                     (
                         Color32::from_rgb(56, 189, 248),
-                        Color32::from_rgba_unmultiplied(56, 189, 248, 22),
-                        Color32::from_rgba_unmultiplied(56, 189, 248, 44),
-                        Color32::from_rgb(20, 34, 54),
+                        Color32::from_rgba_unmultiplied(56, 189, 248, 28),
+                        Color32::from_rgba_unmultiplied(56, 189, 248, 52),
+                        Color32::from_rgb(18, 32, 52),
                     )
                 } else if vpn_up {
                     (
                         Color32::from_rgb(16, 185, 129),
-                        Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 42 } else { 24 }),
-                        Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 75 } else { 46 }),
-                        Color32::from_rgb(12, 48, 39),
+                        Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 52 } else { 28 }),
+                        Color32::from_rgba_unmultiplied(16, 185, 129, if hovered { 88 } else { 52 }),
+                        Color32::from_rgb(10, 46, 37),
                     )
                 } else {
                     (
                         Color32::from_rgb(56, 189, 248),
-                        Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 38 } else { 18 }),
-                        Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 64 } else { 32 }),
-                        Color32::from_rgb(19, 30, 46),
+                        Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 46 } else { 22 }),
+                        Color32::from_rgba_unmultiplied(56, 189, 248, if hovered { 76 } else { 38 }),
+                        Color32::from_rgb(16, 26, 42),
                     )
                 };
 
                 let painter = ui.painter();
                 let center = rect.center();
-                painter.circle_filled(center, 50.0, outer_glow);
-                painter.circle_filled(center, 42.0, inner_glow);
-                painter.circle_filled(center, 36.0, fill_col);
-                painter.circle_stroke(center, 36.0, Stroke::new(2.4, ring_col));
+                // Outer ambient halo
+                painter.circle_filled(center, 61.0, outer_glow);
+                // Secondary orbital ring
+                painter.circle_stroke(
+                    center,
+                    54.0,
+                    Stroke::new(
+                        1.4,
+                        Color32::from_rgba_unmultiplied(
+                            ring_col.r(),
+                            ring_col.g(),
+                            ring_col.b(),
+                            90,
+                        ),
+                    ),
+                );
+                // Inner glow + glossy orb
+                painter.circle_filled(center, 48.0, inner_glow);
+                painter.circle_filled(center, 43.0, fill_col);
+                painter.circle_stroke(center, 43.0, Stroke::new(2.8, ring_col));
 
-                painter.circle_stroke(center + egui::vec2(0.0, 2.0), 12.0, Stroke::new(2.6, ring_col));
+                // Power icon shifted slightly up + status caption inside orb
+                let icon_c = center - egui::vec2(0.0, 7.0);
+                painter.circle_stroke(icon_c + egui::vec2(0.0, 2.0), 12.0, Stroke::new(2.6, ring_col));
                 painter.line_segment(
-                    [center - egui::vec2(0.0, 14.0), center - egui::vec2(0.0, 1.5)],
+                    [icon_c - egui::vec2(0.0, 14.0), icon_c - egui::vec2(0.0, 1.5)],
                     Stroke::new(3.0, ring_col),
+                );
+                let orb_text = if vpn_up {
+                    tr(lang, "orb_connected")
+                } else {
+                    tr(lang, "orb_connect")
+                };
+                painter.text(
+                    center + egui::vec2(0.0, 21.0),
+                    egui::Align2::CENTER_CENTER,
+                    orb_text,
+                    egui::FontId::proportional(11.0),
+                    ring_col,
                 );
 
                 if response.clicked() && !busy {
@@ -142,7 +164,7 @@ fn render_hero_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             }
 
             let col_align = if rtl { Align::RIGHT } else { Align::LEFT };
-            let info_w = (ui.available_width() - if rtl { 126.0 } else { 0.0 }).max(260.0);
+            let info_w = (ui.available_width() - if rtl { 148.0 } else { 0.0 }).max(260.0);
             ui.allocate_ui_with_layout(egui::vec2(info_w, 0.0), Layout::top_down(col_align), |ui| {
                 // Headline + Unlocker Badge
                 rtl_row(ui, rtl, |ui| {
