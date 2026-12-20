@@ -499,9 +499,14 @@ fn render_accounts_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 };
                 ui.horizontal(|ui| {
                     ui.label(tr(lang, lbl_key));
-                    ui.text_edit_singleline(&mut state.signin_code);
+                    let code_resp = ui.add(
+                        egui::TextEdit::singleline(&mut state.signin_code)
+                            .desired_width(200.0),
+                    );
+                    let enter_pressed = code_resp.lost_focus()
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     ui.add_enabled_ui(!state.signin_busy, |ui| {
-                        if ui.button(tr(lang, "btn_submit_code")).clicked() {
+                        if ui.button(tr(lang, "btn_submit_code")).clicked() || enter_pressed {
                             state.submit_signin_code();
                         }
                     });

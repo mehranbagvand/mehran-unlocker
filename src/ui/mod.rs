@@ -1584,9 +1584,13 @@ fn poll_signin_until_ready(
     let _ = tx.send(BgResult::SignIn(Ok(view.clone())));
 
     let start = Instant::now();
-    while view.get("step").and_then(|x| x.as_str()) == Some("working")
-        && start.elapsed() < Duration::from_secs(120)
-    {
+    loop {
+        let step = view.get("step").and_then(|x| x.as_str()).unwrap_or("");
+        if !matches!(step, "working" | "need_email_link")
+            || start.elapsed() >= Duration::from_secs(120)
+        {
+            break;
+        }
         let Some(sid) = view
             .get("id")
             .and_then(|x| x.as_str())
@@ -1599,6 +1603,7 @@ fn poll_signin_until_ready(
             Ok(next) => {
                 if next.get("step") != view.get("step")
                     || next.get("message") != view.get("message")
+                    || next.get("error") != view.get("error")
                     || next.get("captcha") != view.get("captcha")
                 {
                     let _ = tx.send(BgResult::SignIn(Ok(next.clone())));
