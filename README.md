@@ -19,7 +19,7 @@
 
 ## معرفی پروژه
 
-**مهران آنلاکر (Mehran Unlocker)** یک اپلیکیشن دسکتاپ سریع و یکپارچه برای لینوکس (نوشته شده با Rust و egui) است که هسته پرقدرت VPN/Proxy را با **Antigravity Sign-in Unlocker** ترکیب می‌کند تا بدون نیاز به اجرای هم‌زمان چندین برنامه، هم ترافیک شما از طریق پروکسی سیستم، تونل (TUN) یا پروکسی محلی (`127.0.0.1:10808`) عبور کند و هم عملیات آنلاک ورود با یک کلیک انجام شود.
+**مهران آنلاکر (Mehran Unlocker)** یک اپلیکیشن دسکتاپ سریع و یکپارچه برای لینوکس (نوشته شده با Rust و egui) است که از **هسته فایرفاکس VPN (Firefox VPN Core)** در کنار **Antigravity Sign-in Unlocker** استفاده می‌کند تا بدون نیاز به اجرای هم‌زمان چندین برنامه، هم ترافیک شما از طریق پروکسی سیستم، تونل (TUN) یا پروکسی محلی (`127.0.0.1:10808`) عبور کند و هم عملیات آنلاک ورود با یک کلیک انجام شود.
 
 تمامی داده‌ها، پورت‌ها و تنظیمات این برنامه به‌صورت **کاملاً ایزوله** در مسیر اختصاصی خود برنامه نگهداری می‌شوند و هیچ تداخلی با برنامه‌های دیگر ندارند.
 
@@ -44,12 +44,12 @@
 
 ### روش ۱: نصب از فایل آماده (Release) — پیشنهادی
 
-1. آخرین نسخه را از صفحه [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases) دانلود کنید (`mehran-unlocker-v1.0.0-linux-x86_64.tar.gz`).
+1. آخرین نسخه را از صفحه [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases) دانلود کنید (`mehran-unlocker-v1.0.1-linux-x86_64.tar.gz`).
 2. فایل را استخراج کرده و اسکریپت نصب را اجرا کنید:
 
 ```bash
-tar -xzf mehran-unlocker-v1.0.0-linux-x86_64.tar.gz
-cd mehran-unlocker-v1.0.0-linux-x86_64
+tar -xzf mehran-unlocker-v1.0.1-linux-x86_64.tar.gz
+cd mehran-unlocker-v1.0.1-linux-x86_64
 bash linux/install.sh
 ```
 
@@ -86,7 +86,7 @@ bash linux/install.sh
 این پروژه با تکیه بر پروژه‌های ارزشمند و متن‌باز زیر ساخته شده است؛ صمیمانه از سازندگان و مشارکت‌کنندگان این پروژه‌ها سپاسگزاریم:
 
 - **[confeden/Antigravity](https://github.com/confeden/Antigravity)** — برای توسعه هسته پرقدرت **Antigravity Sign-in Unlocker**.
-- **ArmanVPN (`arman-vpn-core`)** — برای هسته سریع و پایدار VPN/Proxy/TUN و الهام‌بخشی در طراحی رابط کاربری مدرن.
+- **هسته فایرفاکس VPN (Firefox VPN Core) / ArmanVPN (`arman-vpn-core`)** — برای هسته سریع و پایدار VPN/Proxy/TUN مبتنی بر زیرساخت فایرفاکس VPN و الهام‌بخشی در طراحی رابط کاربری مدرن.
 
 ---
 
