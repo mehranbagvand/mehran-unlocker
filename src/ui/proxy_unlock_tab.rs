@@ -71,6 +71,8 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         .map(|s| s.client_patch.is_on())
         .unwrap_or(false);
     let busy = state.orchestrator_rx.is_some();
+    let has_account = state.has_account();
+    let can_toggle_power = !busy && (vpn_up || has_account);
 
     let connected_cc = resolve_connected_cc(state);
     let loc_display = resolve_location_display(state, &connected_cc, lang);
@@ -86,8 +88,13 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
 
             // Power Orb inspired by ArmanVPN
             let size = egui::vec2(156.0, 156.0);
-            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-            let hovered = response.hovered() && !busy;
+            let power_sense = if can_toggle_power {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            };
+            let (rect, response) = ui.allocate_exact_size(size, power_sense);
+            let hovered = response.hovered() && can_toggle_power;
 
             let (orb_fill, icon_col, ring_rgb) = if vpn_up {
                 (
@@ -100,6 +107,12 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     Color32::from_rgb(56, 132, 214),
                     Color32::WHITE,
                     Color32::from_rgb(96, 165, 250),
+                )
+            } else if !has_account {
+                (
+                    Color32::from_rgb(54, 59, 68),
+                    Color32::from_rgb(120, 128, 142),
+                    Color32::from_rgb(82, 88, 99),
                 )
             } else {
                 (
@@ -159,12 +172,12 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             )
             .tint(icon_col)
             .fit_to_exact_size(egui::vec2(46.0, 46.0))
-            .sense(egui::Sense::click());
+            .sense(power_sense);
             let icon_resp = ui
                 .new_child(egui::UiBuilder::new().max_rect(icon_rect))
                 .add(power_img);
 
-            if (response.clicked() || icon_resp.clicked()) && !busy {
+            if (response.clicked() || icon_resp.clicked()) && can_toggle_power {
                 if !vpn_up {
                     let params = ConnectParams {
                         auto_location: state.auto_location,
@@ -247,10 +260,15 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     }
                 });
             } else {
+                let (hint_key, hint_col) = if has_account {
+                    ("click_to_connect", Color32::from_rgb(148, 163, 184))
+                } else {
+                    ("add_email_first", Color32::from_rgb(251, 191, 36))
+                };
                 ui.label(
-                    RichText::new(tr(lang, "click_to_connect"))
+                    RichText::new(tr(lang, hint_key))
                         .size(12.5)
-                        .color(Color32::from_rgb(148, 163, 184)),
+                        .color(hint_col),
                 );
             }
 
@@ -271,35 +289,37 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
 
             // Segmented Network Mode Pill Bar (matches reference screenshot)
             let mut mode_changed = false;
-            centered_row(ui, "hero_mode_bar", |ui| {
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(24, 30, 46))
-                    .corner_radius(24.0)
-                    .inner_margin(egui::Margin::symmetric(6, 5))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            mode_changed |= mode_segment(
-                                ui,
-                                &mut state.network_mode,
-                                NetworkMode::Tun,
-                                tr(lang, "mode_tun"),
-                            );
-                            mode_changed |= mode_segment(
-                                ui,
-                                &mut state.network_mode,
-                                NetworkMode::SystemProxy,
-                                tr(lang, "mode_sys_proxy"),
-                            );
-                            mode_changed |= mode_segment(
-                                ui,
-                                &mut state.network_mode,
-                                NetworkMode::LocalProxyOnly,
-                                tr(lang, "mode_local"),
-                            );
+            ui.add_enabled_ui(has_account, |ui| {
+                centered_row(ui, "hero_mode_bar", |ui| {
+                    egui::Frame::new()
+                        .fill(Color32::from_rgb(24, 30, 46))
+                        .corner_radius(24.0)
+                        .inner_margin(egui::Margin::symmetric(6, 5))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                mode_changed |= mode_segment(
+                                    ui,
+                                    &mut state.network_mode,
+                                    NetworkMode::Tun,
+                                    tr(lang, "mode_tun"),
+                                );
+                                mode_changed |= mode_segment(
+                                    ui,
+                                    &mut state.network_mode,
+                                    NetworkMode::SystemProxy,
+                                    tr(lang, "mode_sys_proxy"),
+                                );
+                                mode_changed |= mode_segment(
+                                    ui,
+                                    &mut state.network_mode,
+                                    NetworkMode::LocalProxyOnly,
+                                    tr(lang, "mode_local"),
+                                );
+                            });
                         });
-                    });
+                });
             });
-            if mode_changed && vpn_up && !busy {
+            if mode_changed && vpn_up && !busy && has_account {
                 state.start_switch_mode(state.network_mode);
             }
 
@@ -325,25 +345,29 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     ui.columns(2, |cols| {
                         if rtl {
                             render_quota_card(&mut cols[0], state, &quota_text, lang, rtl);
-                            render_location_picker_card(
-                                &mut cols[1],
-                                state,
-                                &connected_cc,
-                                &loc_display,
-                                loc_ping,
-                                lang,
-                                rtl,
-                            );
+                            cols[1].add_enabled_ui(has_account, |ui| {
+                                render_location_picker_card(
+                                    ui,
+                                    state,
+                                    &connected_cc,
+                                    &loc_display,
+                                    loc_ping,
+                                    lang,
+                                    rtl,
+                                );
+                            });
                         } else {
-                            render_location_picker_card(
-                                &mut cols[0],
-                                state,
-                                &connected_cc,
-                                &loc_display,
-                                loc_ping,
-                                lang,
-                                rtl,
-                            );
+                            cols[0].add_enabled_ui(has_account, |ui| {
+                                render_location_picker_card(
+                                    ui,
+                                    state,
+                                    &connected_cc,
+                                    &loc_display,
+                                    loc_ping,
+                                    lang,
+                                    rtl,
+                                );
+                            });
                             render_quota_card(&mut cols[1], state, &quota_text, lang, rtl);
                         }
                     });
@@ -370,19 +394,21 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     );
                 }
                 ui.add_space(8.0);
-                ui.checkbox(
-                    &mut state.enable_unlocker_proxy,
-                    RichText::new(tr(lang, "opt_bind_proxy"))
-                        .size(11.5)
-                        .color(Color32::from_rgb(160, 174, 192)),
-                );
-                ui.add_space(8.0);
-                ui.checkbox(
-                    &mut state.enable_sign_in_unlock,
-                    RichText::new(tr(lang, "opt_signin_unlock"))
-                        .size(11.5)
-                        .color(Color32::from_rgb(160, 174, 192)),
-                );
+                ui.add_enabled_ui(has_account, |ui| {
+                    ui.checkbox(
+                        &mut state.enable_unlocker_proxy,
+                        RichText::new(tr(lang, "opt_bind_proxy"))
+                            .size(11.5)
+                            .color(Color32::from_rgb(160, 174, 192)),
+                    );
+                    ui.add_space(8.0);
+                    ui.checkbox(
+                        &mut state.enable_sign_in_unlock,
+                        RichText::new(tr(lang, "opt_signin_unlock"))
+                            .size(11.5)
+                            .color(Color32::from_rgb(160, 174, 192)),
+                    );
+                });
             });
 
             if let Some(err) = &state.last_error {
@@ -540,8 +566,20 @@ fn render_quota_card(
     lang: Lang,
     rtl: bool,
 ) {
+    let has_account = state.has_account();
+    let card_stroke = if has_account {
+        Stroke::NONE
+    } else {
+        Stroke::new(1.2, Color32::from_rgb(251, 191, 36))
+    };
+    let quota_val_col = if has_account {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(251, 191, 36)
+    };
     let card_resp = egui::Frame::new()
         .fill(Color32::from_rgb(22, 27, 43))
+        .stroke(card_stroke)
         .corner_radius(18.0)
         .inner_margin(egui::Margin::symmetric(16, 14))
         .show(ui, |ui| {
@@ -584,7 +622,7 @@ fn render_quota_card(
                                 RichText::new(quota_text)
                                     .size(14.0)
                                     .strong()
-                                    .color(Color32::WHITE),
+                                    .color(quota_val_col),
                             );
                         });
                     });
@@ -601,7 +639,7 @@ fn render_quota_card(
                             RichText::new(quota_text)
                                 .size(14.0)
                                 .strong()
-                                .color(Color32::WHITE),
+                                .color(quota_val_col),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -947,6 +985,9 @@ fn resolve_location_ping(state: &AppState, cc: &str) -> Option<i64> {
 }
 
 fn format_account_quota(state: &AppState, lang: Lang) -> String {
+    if !state.has_account() {
+        return tr(lang, "quota_add_email").to_string();
+    }
     let Some(st) = &state.vpn_status else {
         return "-".to_string();
     };

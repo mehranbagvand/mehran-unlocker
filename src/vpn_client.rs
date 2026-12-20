@@ -262,20 +262,13 @@ impl VpnClient {
             None => Vec::new(),
         };
 
-        let mut req = format!(
-            "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nAccept: application/json\r\n",
-            self.addr
+        let req = build_http_request(
+            &self.addr,
+            method,
+            path,
+            self.read_token().as_deref(),
+            &body_bytes,
         );
-        if let Some(tok) = self.read_token() {
-            req.push_str(&format!("Authorization: Bearer {tok}\r\nX-Local-Token: {tok}\r\n"));
-        }
-        if !body_bytes.is_empty() {
-            req.push_str(&format!(
-                "Content-Type: application/json\r\nContent-Length: {}\r\n",
-                body_bytes.len()
-            ));
-        }
-        req.push_str("\r\n");
 
         stream
             .write_all(req.as_bytes())
@@ -452,8 +445,35 @@ impl VpnClient {
         self.request("POST", &ep, Some(&json!({ "value": value })))
     }
 
-    pub fn signin_browser(&self) -> Result<Value, String> {
-        self.request("POST", "/api/signin/browser", Some(&json!({})))
+    pub fn get_signin_status(&self, id: &str) -> Result<Value, String> {
+        let ep = format!("/api/signin/{id}");
+        self.request("GET", &ep, None)
+    }
+
+    pub fn cancel_signin(&self, id: &str) -> Result<Value, String> {
+        let ep = format!("/api/signin/{id}");
+        self.request("DELETE", &ep, None)
+    }
+
+    pub fn signin_browser(&self, email: &str, session_token: &str) -> Result<Value, String> {
+        self.request(
+            "POST",
+            "/api/signin/browser",
+            Some(&json!({ "email": email, "session_token": session_token })),
+        )
+    }
+
+    pub fn start_browser_proxy(&self) -> Result<String, String> {
+        let v = self.request("POST", "/api/signin/browser/proxy", Some(&json!({})))?;
+        v.get("address")
+            .and_then(|x| x.as_str())
+            .map(|s| s.to_string())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "Browser proxy did not return an address".to_string())
+    }
+
+    pub fn stop_browser_proxy(&self) -> Result<Value, String> {
+        self.request("DELETE", "/api/signin/browser/proxy", None)
     }
 
     pub fn activate_account(&self, id: &str) -> Result<Value, String> {
@@ -507,6 +527,32 @@ impl VpnClient {
     pub fn import_backup(&self, data: Value) -> Result<Value, String> {
         self.request("POST", "/api/backup/import", Some(&json!({ "data": data })))
     }
+}
+
+fn build_http_request(
+    addr: &str,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body_bytes: &[u8],
+) -> String {
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAccept: application/json\r\n"
+    );
+    if let Some(tok) = token {
+        req.push_str(&format!(
+            "Authorization: Bearer {tok}\r\nX-Local-Token: {tok}\r\n"
+        ));
+    }
+    let is_mutating = !method.eq_ignore_ascii_case("GET") && !method.eq_ignore_ascii_case("HEAD");
+    if !body_bytes.is_empty() || is_mutating {
+        req.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            body_bytes.len()
+        ));
+    }
+    req.push_str("\r\n");
+    req
 }
 
 fn decode_chunked(mut input: &[u8]) -> Result<Vec<u8>, String> {
@@ -580,5 +626,15 @@ mod tests {
     fn decodes_chunked_body() {
         let raw = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
         assert_eq!(decode_chunked(raw).unwrap(), b"hello world");
+    }
+
+    #[test]
+    fn mutating_requests_always_include_json_content_type() {
+        let del = build_http_request("127.0.0.1:10821", "DELETE", "/api/accounts/abc", Some("t"), b"");
+        assert!(del.contains("Content-Type: application/json\r\n"));
+        assert!(del.contains("Content-Length: 0\r\n"));
+
+        let get = build_http_request("127.0.0.1:10821", "GET", "/api/accounts", Some("t"), b"");
+        assert!(!get.contains("Content-Type: application/json"));
     }
 }

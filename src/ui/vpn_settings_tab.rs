@@ -7,6 +7,27 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     with_rtl_layout(ui, lang, |ui| {
         ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
         egui::ScrollArea::vertical().show(ui, |ui| {
+            if let Some(err) = &state.last_error {
+                egui::Frame::group(&egui::Style::default())
+                    .fill(Color32::from_rgb(60, 22, 26))
+                    .stroke(Stroke::new(1.0, Color32::from_rgb(248, 113, 113)))
+                    .corner_radius(10.0)
+                    .inner_margin(12.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new(err)
+                                .size(12.5)
+                                .color(Color32::from_rgb(254, 202, 202)),
+                        );
+                    });
+                ui.add_space(8.0);
+            }
+            let has_account = state.has_account();
+            if !has_account {
+                render_accounts_card(ui, state, lang);
+                ui.add_space(12.0);
+            }
             render_network_settings_card(ui, state, lang);
             ui.add_space(12.0);
             render_dns_card(ui, state, lang);
@@ -15,8 +36,10 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             ui.add_space(12.0);
             render_routing_card(ui, state, lang);
             ui.add_space(12.0);
-            render_accounts_card(ui, state, lang);
-            ui.add_space(12.0);
+            if has_account {
+                render_accounts_card(ui, state, lang);
+                ui.add_space(12.0);
+            }
             render_tun_programs_card(ui, state, lang);
             ui.add_space(12.0);
             render_logs_card(ui, state, lang);
@@ -369,40 +392,133 @@ fn render_accounts_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.label(tr(lang, "email_lbl"));
-            ui.text_edit_singleline(&mut state.signin_email);
-        });
-        ui.horizontal(|ui| {
-            ui.label(tr(lang, "password_lbl"));
-            ui.add(egui::TextEdit::singleline(&mut state.signin_password).password(true));
+            ui.add_enabled(
+                state.signin_session_id.is_none() && !state.signin_busy,
+                egui::TextEdit::singleline(&mut state.signin_email),
+            );
         });
 
-        if state.signin_session_id.is_some() {
+        if state.signin_session_id.is_none() {
             ui.horizontal(|ui| {
-                ui.label(tr(lang, "code_lbl"));
-                ui.text_edit_singleline(&mut state.signin_code);
-                if ui.button(tr(lang, "btn_submit_code")).clicked() {
-                    state.submit_signin_code();
+                ui.label(tr(lang, "password_lbl"));
+                ui.add_enabled(
+                    !state.signin_busy,
+                    egui::TextEdit::singleline(&mut state.signin_password).password(true),
+                );
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(!state.signin_busy, |ui| {
+                    if ui.button(tr(lang, "btn_signin_email")).clicked() {
+                        state.start_signin_email();
+                    }
+                    if ui.button(tr(lang, "btn_signin_browser")).clicked() {
+                        state.start_signin_browser();
+                    }
+                });
+                if state.signin_busy {
+                    ui.spinner();
                 }
             });
+        } else {
+            let step = state.signin_step.as_deref().unwrap_or("working");
+            if step == "working" {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    if ui.button(tr(lang, "btn_cancel")).clicked() {
+                        state.cancel_signin();
+                    }
+                });
+            } else if step == "need_email_link" {
+                ui.horizontal(|ui| {
+                    ui.add_enabled_ui(!state.signin_busy, |ui| {
+                        if ui.button(tr(lang, "btn_opened_link")).clicked() {
+                            state.submit_signin_step_value("continue".to_string());
+                        }
+                    });
+                    if ui.button(tr(lang, "btn_cancel")).clicked() {
+                        state.cancel_signin();
+                    }
+                });
+            } else {
+                if step == "need_captcha" {
+                    if state.signin_captcha_texture.is_none() {
+                        if let Some(bytes) = &state.signin_captcha_bytes {
+                            if let Ok(img) = image::load_from_memory(bytes) {
+                                let rgba = img.to_rgba8();
+                                let size = [rgba.width() as usize, rgba.height() as usize];
+                                let color_img = egui::ColorImage::from_rgba_unmultiplied(
+                                    size,
+                                    rgba.as_raw(),
+                                );
+                                let tex = ui.ctx().load_texture(
+                                    format!("signin_captcha_{}", state.signin_captcha_seq),
+                                    color_img,
+                                    egui::TextureOptions::LINEAR,
+                                );
+                                state.signin_captcha_texture = Some(tex);
+                            }
+                        }
+                    }
+                    if let Some(tex) = &state.signin_captcha_texture {
+                        ui.add_space(4.0);
+                        egui::Frame::new()
+                            .fill(Color32::WHITE)
+                            .corner_radius(8.0)
+                            .inner_margin(8.0)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Image::from_texture(tex)
+                                        .max_width(280.0),
+                                );
+                            });
+                        ui.add_space(4.0);
+                    } else if let (Some(uri), Some(bytes)) =
+                        (&state.signin_captcha_uri, &state.signin_captcha_bytes)
+                    {
+                        ui.add_space(4.0);
+                        egui::Frame::new()
+                            .fill(Color32::WHITE)
+                            .corner_radius(8.0)
+                            .inner_margin(8.0)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Image::from_bytes(uri.clone(), bytes.clone())
+                                        .max_width(280.0),
+                                );
+                            });
+                        ui.add_space(4.0);
+                    }
+                }
+                let lbl_key = match step {
+                    "need_email_code" => "signin_step_need_email_code",
+                    "need_totp" => "signin_step_need_totp",
+                    "need_unblock_code" => "signin_step_need_unblock_code",
+                    "need_captcha" => "signin_step_need_captcha",
+                    _ => "code_lbl",
+                };
+                ui.horizontal(|ui| {
+                    ui.label(tr(lang, lbl_key));
+                    ui.text_edit_singleline(&mut state.signin_code);
+                    ui.add_enabled_ui(!state.signin_busy, |ui| {
+                        if ui.button(tr(lang, "btn_submit_code")).clicked() {
+                            state.submit_signin_code();
+                        }
+                    });
+                    if ui.button(tr(lang, "btn_cancel")).clicked() {
+                        state.cancel_signin();
+                    }
+                });
+            }
         }
 
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.add_enabled_ui(!state.signin_busy, |ui| {
-                if ui.button(tr(lang, "btn_signin_email")).clicked() {
-                    state.start_signin_email();
-                }
-                if ui.button(tr(lang, "btn_signin_browser")).clicked() {
-                    state.start_signin_browser();
-                }
-            });
-            if state.signin_busy {
-                ui.spinner();
-            }
-        });
+        if let Some(err) = &state.signin_error {
+            ui.add_space(4.0);
+            ui.label(RichText::new(err).size(12.0).color(Color32::from_rgb(248, 113, 113)));
+        }
         if let Some(msg) = &state.signin_message {
             ui.add_space(4.0);
-            ui.label(RichText::new(msg).size(12.0).color(Color32::from_rgb(253, 224, 71)));
+            ui.label(RichText::new(msg).size(12.0).color(Color32::from_rgb(110, 231, 183)));
         }
 
         ui.add_space(8.0);
@@ -468,7 +584,12 @@ fn render_logs_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 state.refresh_connections();
             }
         });
-        ui.checkbox(&mut state.vpn_cfg_edit.verbose_logging, tr(lang, "verbose_log_lbl"));
+        if ui
+            .checkbox(&mut state.vpn_cfg_edit.verbose_logging, tr(lang, "verbose_log_lbl"))
+            .changed()
+        {
+            state.save_vpn_settings();
+        }
         if let Some(conns) = &state.active_connections_text {
             egui::ScrollArea::vertical()
                 .id_salt("active_conns_scroll")

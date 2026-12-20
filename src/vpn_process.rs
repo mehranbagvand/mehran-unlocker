@@ -100,28 +100,6 @@ fn prepare_isolated_data_dir(data_dir: &Path) {
     let _ = fs::create_dir_all(data_dir);
     let cfg_path = data_dir.join("config.json");
 
-    // One-time import of existing accounts/servers if vpn-data is brand new
-    if !cfg_path.exists() {
-        let home = env::var("HOME").unwrap_or_default();
-        if !home.is_empty() {
-            let legacy = PathBuf::from(&home).join(".local/share/arman-vpn");
-            if legacy.is_dir() {
-                for name in ["config.json", "servers.json", "selection.json"] {
-                    let src = legacy.join(name);
-                    if src.is_file() {
-                        let _ = fs::copy(&src, data_dir.join(name));
-                    }
-                }
-                for dir_name in ["accounts", "routing", "warp"] {
-                    let src_dir = legacy.join(dir_name);
-                    if src_dir.is_dir() {
-                        let _ = copy_dir_recursive(&src_dir, &data_dir.join(dir_name));
-                    }
-                }
-            }
-        }
-    }
-
     // Ensure dedicated ports (10821 API, 10808 proxy) so there is zero port conflict
     let mut cfg: serde_json::Value = fs::read_to_string(&cfg_path)
         .ok()
@@ -145,21 +123,6 @@ fn prepare_isolated_data_dir(data_dir: &Path) {
     if let Ok(pretty) = serde_json::to_string_pretty(&cfg) {
         let _ = fs::write(&cfg_path, pretty);
     }
-}
-
-fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(dst)?;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let ty = entry.file_type()?;
-        let to = dst.join(entry.file_name());
-        if ty.is_dir() {
-            copy_dir_recursive(&entry.path(), &to)?;
-        } else if ty.is_file() {
-            let _ = fs::copy(entry.path(), to);
-        }
-    }
-    Ok(())
 }
 
 pub fn resolve_core_bin() -> Option<PathBuf> {

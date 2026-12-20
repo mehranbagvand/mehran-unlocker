@@ -162,8 +162,14 @@ pub struct AppState {
     pub signin_password: String,
     pub signin_code: String,
     pub signin_session_id: Option<String>,
+    pub signin_step: Option<String>,
     pub signin_busy: bool,
     pub signin_message: Option<String>,
+    pub signin_error: Option<String>,
+    pub signin_captcha_uri: Option<String>,
+    pub signin_captcha_bytes: Option<Vec<u8>>,
+    pub signin_captcha_seq: u64,
+    pub signin_captcha_texture: Option<egui::TextureHandle>,
     pub routing_test_target: String,
     pub routing_test_result: Option<String>,
     pub diagnostic_msg: Option<String>,
@@ -253,8 +259,14 @@ impl AppState {
             signin_password: String::new(),
             signin_code: String::new(),
             signin_session_id: None,
+            signin_step: None,
             signin_busy: false,
             signin_message: None,
+            signin_error: None,
+            signin_captcha_uri: None,
+            signin_captcha_bytes: None,
+            signin_captcha_seq: 0,
+            signin_captcha_texture: None,
             routing_test_target: "google.com".to_string(),
             routing_test_result: None,
             diagnostic_msg: None,
@@ -335,34 +347,122 @@ impl AppState {
                 BgResult::RoutingTestResult(msg) => self.routing_test_result = Some(msg),
                 BgResult::Connections(msg) => self.active_connections_text = Some(msg),
                 BgResult::BackupData(json_str) => self.backup_json_text = json_str,
-                BgResult::SignIn(r) => {
-                    self.signin_busy = false;
-                    match r {
-                        Ok(v) => {
-                            let id = v.get("id").and_then(|x| x.as_str()).map(|s| s.to_string());
-                            let state_str = v.get("state").and_then(|x| x.as_str()).unwrap_or("");
-                            let msg = v
-                                .get("message")
-                                .or_else(|| v.get("prompt"))
-                                .or_else(|| v.get("error"))
-                                .and_then(|x| x.as_str())
-                                .unwrap_or(state_str);
-                            if state_str == "done" || state_str == "complete" {
-                                self.signin_session_id = None;
-                                self.signin_password.clear();
-                                self.signin_code.clear();
-                                self.signin_message = Some("Signed in successfully.".to_string());
-                                self.refresh_vpn_all();
-                            } else {
+                BgResult::SignIn(r) => match r {
+                    Ok(v) => {
+                        let id = v.get("id").and_then(|x| x.as_str()).map(|s| s.to_string());
+                        let step = v
+                            .get("step")
+                            .or_else(|| v.get("state"))
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("");
+                        let msg = v.get("message").and_then(|x| x.as_str()).unwrap_or("");
+                        let err = v.get("error").and_then(|x| x.as_str()).unwrap_or("");
+
+                        match step {
+                            "working" => {
+                                self.signin_busy = true;
                                 if let Some(sid) = id {
                                     self.signin_session_id = Some(sid);
                                 }
-                                if !msg.is_empty() {
-                                    self.signin_message = Some(msg.to_string());
+                                self.signin_step = Some("working".to_string());
+                                self.signin_error = None;
+                                self.signin_message = if msg.is_empty() {
+                                    None
+                                } else {
+                                    Some(msg.to_string())
+                                };
+                            }
+                            "done" | "complete" => {
+                                self.signin_busy = false;
+                                self.signin_session_id = None;
+                                self.signin_step = None;
+                                self.signin_password.clear();
+                                self.signin_code.clear();
+                                self.signin_captcha_uri = None;
+                                self.signin_captcha_bytes = None;
+                                self.signin_captcha_texture = None;
+                                self.signin_error = None;
+                                self.signin_message = Some(tr(self.lang, "signin_success").to_string());
+                                self.refresh_vpn_all();
+                            }
+                            "failed" | "cancelled" => {
+                                self.signin_busy = false;
+                                self.signin_session_id = None;
+                                self.signin_step = None;
+                                self.signin_code.clear();
+                                self.signin_captcha_uri = None;
+                                self.signin_captcha_bytes = None;
+                                self.signin_captcha_texture = None;
+                                self.signin_message = if msg.is_empty() {
+                                    None
+                                } else {
+                                    Some(msg.to_string())
+                                };
+                                self.signin_error = if !err.is_empty() {
+                                    Some(err.to_string())
+                                } else if !msg.is_empty() {
+                                    Some(msg.to_string())
+                                } else {
+                                    Some(step.to_string())
+                                };
+                            }
+                            "" => {
+                                // Direct success response (e.g. /api/signin/browser returning account object)
+                                self.signin_busy = false;
+                                self.signin_session_id = None;
+                                self.signin_step = None;
+                                self.signin_password.clear();
+                                self.signin_code.clear();
+                                self.signin_captcha_uri = None;
+                                self.signin_captcha_bytes = None;
+                                self.signin_captcha_texture = None;
+                                self.signin_error = None;
+                                self.signin_message = Some(tr(self.lang, "signin_success").to_string());
+                                self.refresh_vpn_all();
+                            }
+                            other => {
+                                // Interactive step: need_email_code, need_totp, need_unblock_code, need_captcha, need_email_link
+                                self.signin_busy = false;
+                                if let Some(sid) = id {
+                                    self.signin_session_id = Some(sid);
                                 }
+                                self.signin_step = Some(other.to_string());
+                                self.signin_code.clear();
+                                if other == "need_captcha" {
+                                    if let Some((ext, bytes)) = v
+                                        .get("captcha")
+                                        .and_then(|x| x.as_str())
+                                        .and_then(decode_data_url_image)
+                                    {
+                                        self.signin_captcha_seq += 1;
+                                        self.signin_captcha_uri = Some(format!(
+                                            "bytes://signin_captcha_{}.{}",
+                                            self.signin_captcha_seq, ext
+                                        ));
+                                        self.signin_captcha_bytes = Some(bytes);
+                                        self.signin_captcha_texture = None;
+                                    }
+                                } else {
+                                    self.signin_captcha_uri = None;
+                                    self.signin_captcha_bytes = None;
+                                    self.signin_captcha_texture = None;
+                                }
+                                self.signin_message = if msg.is_empty() {
+                                    None
+                                } else {
+                                    Some(msg.to_string())
+                                };
+                                self.signin_error = if err.is_empty() {
+                                    None
+                                } else {
+                                    Some(err.to_string())
+                                };
                             }
                         }
-                        Err(e) => self.signin_message = Some(e),
+                    }
+                    Err(e) => {
+                        self.signin_busy = false;
+                        self.signin_error = Some(e);
                     }
                 }
                 BgResult::GitResult(r) => {
@@ -417,6 +517,20 @@ impl AppState {
                 });
             }
         }
+    }
+
+    pub fn has_account(&self) -> bool {
+        let has_in_list = self
+            .accounts_info
+            .as_ref()
+            .is_some_and(|a| a.accounts.iter().any(|acc| !acc.email.trim().is_empty()));
+        let has_active = self.vpn_status.as_ref().is_some_and(|s| {
+            s.active_account
+                .get("email")
+                .and_then(|e| e.as_str())
+                .is_some_and(|e| !e.trim().is_empty())
+        });
+        has_in_list || has_active
     }
 
     pub fn refresh_vpn_status(&mut self) {
@@ -551,6 +665,10 @@ impl AppState {
     }
 
     pub fn restart_proxy(&mut self) {
+        if !self.has_account() {
+            self.last_error = Some(tr(self.lang, "err_email_required").to_string());
+            return;
+        }
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         thread::spawn(move || match client.restart_proxy() {
@@ -653,16 +771,21 @@ impl AppState {
     }
 
     pub fn toggle_account_enabled(&mut self, id: &str, enabled: bool) {
+        self.last_error = None;
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         let id = id.to_string();
         thread::spawn(move || {
-            let _ = client.set_account_enabled(&id, enabled);
+            if let Err(e) = client.set_account_enabled(&id, enabled) {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
             let _ = tx.send(BgResult::Accounts(client.get_accounts()));
+            let _ = tx.send(BgResult::Status(client.get_status()));
         });
     }
 
     pub fn reset_vpn_settings(&mut self) {
+        self.last_error = None;
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         thread::spawn(move || {
@@ -670,33 +793,43 @@ impl AppState {
                 let _ = tx.send(BgResult::ActionError(e));
             } else {
                 let _ = tx.send(BgResult::Settings(client.get_settings()));
+                let _ = tx.send(BgResult::DiagnosticMsg("Settings reset.".to_string()));
             }
         });
     }
 
     pub fn test_warp(&mut self) {
+        self.last_error = None;
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         thread::spawn(move || {
-            let _ = client.test_warp();
+            if let Err(e) = client.test_warp() {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
             let _ = tx.send(BgResult::Warp(client.get_warp()));
         });
     }
 
     pub fn clear_warp(&mut self) {
+        self.last_error = None;
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         thread::spawn(move || {
-            let _ = client.clear_warp();
+            if let Err(e) = client.clear_warp() {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
             let _ = tx.send(BgResult::Warp(client.get_warp()));
         });
     }
 
     pub fn update_routing(&mut self) {
+        self.last_error = None;
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         thread::spawn(move || {
-            let _ = client.update_routing();
+            if let Err(e) = client.update_routing() {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
             let _ = tx.send(BgResult::Routing(client.get_routing()));
         });
     }
@@ -718,14 +851,20 @@ impl AppState {
         if self.signin_busy {
             return;
         }
-        self.signin_busy = true;
-        self.signin_message = None;
-        let client = self.vpn_client.clone();
-        let tx = self.bg_tx.clone();
         let email = self.signin_email.trim().to_string();
         let pass = self.signin_password.clone();
+        if email.is_empty() || pass.is_empty() {
+            self.signin_error = Some(tr(self.lang, "signin_email_required").to_string());
+            return;
+        }
+        self.signin_busy = true;
+        self.signin_message = None;
+        self.signin_error = None;
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
         thread::spawn(move || {
-            let _ = tx.send(BgResult::SignIn(client.signin_email(&email, &pass)));
+            let initial = client.signin_email(&email, &pass);
+            poll_signin_until_ready(&client, initial, &tx);
         });
     }
 
@@ -735,57 +874,97 @@ impl AppState {
         }
         self.signin_busy = true;
         self.signin_message = None;
+        self.signin_error = None;
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         thread::spawn(move || {
-            let _ = tx.send(BgResult::SignIn(client.signin_browser()));
+            let res = crate::browser_signin::run_browser_signin(&client);
+            let _ = tx.send(BgResult::SignIn(res));
+        });
+    }
+
+    pub fn submit_signin_step_value(&mut self, value: String) {
+        let Some(sid) = self.signin_session_id.clone() else {
+            return;
+        };
+        if self.signin_busy || value.trim().is_empty() {
+            return;
+        }
+        self.signin_busy = true;
+        self.signin_error = None;
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        let val = value.trim().to_string();
+        thread::spawn(move || {
+            let initial = match client.signin_step(&sid, &val) {
+                Err(ref e) if e.contains("409") => client.get_signin_status(&sid),
+                other => other,
+            };
+            poll_signin_until_ready(&client, initial, &tx);
         });
     }
 
     pub fn submit_signin_code(&mut self) {
-        let Some(sid) = self.signin_session_id.clone() else {
-            return;
-        };
-        if self.signin_busy {
-            return;
-        }
-        self.signin_busy = true;
-        let client = self.vpn_client.clone();
-        let tx = self.bg_tx.clone();
         let code = self.signin_code.trim().to_string();
-        thread::spawn(move || {
-            let _ = tx.send(BgResult::SignIn(client.signin_step(&sid, &code)));
-        });
+        self.submit_signin_step_value(code);
+    }
+
+    pub fn cancel_signin(&mut self) {
+        let sid = self.signin_session_id.take();
+        self.signin_step = None;
+        self.signin_busy = false;
+        self.signin_code.clear();
+        self.signin_captcha_uri = None;
+        self.signin_captcha_bytes = None;
+        self.signin_message = None;
+        self.signin_error = None;
+        if let Some(id) = sid {
+            let client = self.vpn_client.clone();
+            thread::spawn(move || {
+                let _ = client.cancel_signin(&id);
+            });
+        }
     }
 
     pub fn activate_account(&mut self, id: &str) {
+        self.last_error = None;
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         let id = id.to_string();
         thread::spawn(move || {
-            let _ = client.activate_account(&id);
+            if let Err(e) = client.activate_account(&id) {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
             let _ = tx.send(BgResult::Accounts(client.get_accounts()));
             let _ = tx.send(BgResult::Status(client.get_status()));
         });
     }
 
     pub fn refresh_account(&mut self, id: &str) {
+        self.last_error = None;
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         let id = id.to_string();
         thread::spawn(move || {
-            let _ = client.refresh_account(&id);
+            if let Err(e) = client.refresh_account(&id) {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
             let _ = tx.send(BgResult::Accounts(client.get_accounts()));
+            let _ = tx.send(BgResult::Status(client.get_status()));
         });
     }
 
     pub fn delete_account(&mut self, id: &str) {
+        self.last_error = None;
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         let id = id.to_string();
         thread::spawn(move || {
-            let _ = client.delete_account(&id);
+            if let Err(e) = client.delete_account(&id) {
+                let _ = tx.send(BgResult::ActionError(e));
+            }
             let _ = tx.send(BgResult::Accounts(client.get_accounts()));
+            let _ = tx.send(BgResult::Status(client.get_status()));
         });
     }
 
@@ -838,6 +1017,10 @@ impl AppState {
     }
 
     pub fn start_connect_and_unlock(&mut self, params: ConnectParams) {
+        if !self.has_account() {
+            self.last_error = Some(tr(self.lang, "err_email_required").to_string());
+            return;
+        }
         if let Err(e) = self.vpn_process.ensure_running(&self.vpn_client) {
             self.last_error = Some(e);
             return;
@@ -860,11 +1043,17 @@ impl AppState {
     }
 
     pub fn start_switch_mode(&mut self, mode: NetworkMode) {
+        if !self.has_account() {
+            return;
+        }
         self.last_error = None;
         self.orchestrator_rx = Some(spawn_switch_mode(self.vpn_client.clone(), mode));
     }
 
     pub fn start_switch_location(&mut self, code: &str) {
+        if !self.has_account() {
+            return;
+        }
         self.last_error = None;
         self.orchestrator_rx = Some(spawn_switch_location(
             self.vpn_client.clone(),
@@ -873,6 +1062,9 @@ impl AppState {
     }
 
     pub fn apply_location_selection(&mut self, code: &str) {
+        if !self.has_account() {
+            return;
+        }
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         let code = code.to_string();
@@ -1375,4 +1567,98 @@ fn install_fonts(ctx: &egui::Context) {
     );
 
     ctx.set_fonts(fonts);
+}
+
+fn poll_signin_until_ready(
+    client: &VpnClient,
+    initial: Result<Value, String>,
+    tx: &Sender<BgResult>,
+) {
+    let mut view = match initial {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = tx.send(BgResult::SignIn(Err(e)));
+            return;
+        }
+    };
+    let _ = tx.send(BgResult::SignIn(Ok(view.clone())));
+
+    let start = Instant::now();
+    while view.get("step").and_then(|x| x.as_str()) == Some("working")
+        && start.elapsed() < Duration::from_secs(120)
+    {
+        let Some(sid) = view
+            .get("id")
+            .and_then(|x| x.as_str())
+            .map(|s| s.to_string())
+        else {
+            break;
+        };
+        thread::sleep(Duration::from_millis(900));
+        match client.get_signin_status(&sid) {
+            Ok(next) => {
+                if next.get("step") != view.get("step")
+                    || next.get("message") != view.get("message")
+                    || next.get("captcha") != view.get("captcha")
+                {
+                    let _ = tx.send(BgResult::SignIn(Ok(next.clone())));
+                }
+                view = next;
+            }
+            Err(e) => {
+                let _ = tx.send(BgResult::SignIn(Err(e)));
+                return;
+            }
+        }
+    }
+}
+
+fn decode_data_url_image(data_url: &str) -> Option<(&'static str, Vec<u8>)> {
+    let rest = data_url.strip_prefix("data:image/")?;
+    let (mime_part, b64) = rest.split_once(";base64,")?;
+    let mime_sub = mime_part.split(';').next().unwrap_or(mime_part);
+    let ext = match mime_sub {
+        "jpeg" | "jpg" => "jpg",
+        "webp" => "webp",
+        "gif" => "gif",
+        "svg+xml" => "svg",
+        _ => "png",
+    };
+    let bytes = decode_base64(b64)?;
+    Some((ext, bytes))
+}
+
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if clean.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(clean.len() / 4 * 3);
+    for chunk in clean.chunks_exact(4) {
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val(chunk[2])?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val(chunk[3])?;
+                out.push((c << 6) | d);
+            }
+        }
+    }
+    Some(out)
 }
