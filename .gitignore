@@ -5,3 +5,4 @@
 *.log
 *.token
 dashboard.key
+.devpilot/
