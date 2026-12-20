@@ -46,13 +46,19 @@ impl VpnProcess {
             "VPN core binary not found in ~/.local/share/mehran-unlocker/core/".to_string()
         })?;
         prepare_isolated_data_dir(&self.data_dir);
-        let child = Command::new(bin)
-            .arg("-app")
+        let mut cmd = Command::new(bin);
+        cmd.arg("-app")
             .arg("-data-dir")
             .arg(&self.data_dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let child = cmd
             .spawn()
             .map_err(|e| format!("Failed to start VPN core: {e}"))?;
         self.child = Some(child);
@@ -90,7 +96,17 @@ pub fn resolve_data_dir() -> PathBuf {
             return p;
         }
     }
-    let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    #[cfg(windows)]
+    {
+        if let Ok(base) = env::var("LOCALAPPDATA").or_else(|_| env::var("APPDATA")) {
+            if !base.is_empty() {
+                return PathBuf::from(base).join("mehran-unlocker/vpn-data");
+            }
+        }
+    }
+    let home = env::var("HOME")
+        .or_else(|_| env::var("USERPROFILE"))
+        .unwrap_or_else(|_| ".".to_string());
     PathBuf::from(&home).join(".local/share/mehran-unlocker/vpn-data")
 }
 
@@ -126,20 +142,29 @@ fn prepare_isolated_data_dir(data_dir: &Path) {
 }
 
 pub fn resolve_core_bin() -> Option<PathBuf> {
+    let bin_name = if cfg!(windows) {
+        "arman-vpn-core.exe"
+    } else {
+        "arman-vpn-core"
+    };
     let mut candidates = Vec::new();
     if let Ok(exe) = env::current_exe() {
         if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("core/arman-vpn-core"));
-            candidates.push(dir.join("vpn-core/core/arman-vpn-core"));
+            candidates.push(dir.join("core").join(bin_name));
+            candidates.push(dir.join("vpn-core/core").join(bin_name));
         }
     }
     let home = env::var("HOME").unwrap_or_default();
     if !home.is_empty() {
-        candidates.push(Path::new(&home).join(".local/share/mehran-unlocker/core/arman-vpn-core"));
+        candidates.push(
+            Path::new(&home)
+                .join(".local/share/mehran-unlocker/core")
+                .join(bin_name),
+        );
     }
     if let Ok(cwd) = env::current_dir() {
-        candidates.push(cwd.join("upstream/vpn-core/core/arman-vpn-core"));
-        candidates.push(cwd.join("core/arman-vpn-core"));
+        candidates.push(cwd.join("upstream/vpn-core/core").join(bin_name));
+        candidates.push(cwd.join("core").join(bin_name));
     }
     candidates.into_iter().find(|p| p.is_file())
 }

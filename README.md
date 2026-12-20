@@ -8,7 +8,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/mehranbagvand/mehran-unlocker?color=3ee8b5&label=Release)](https://github.com/mehranbagvand/mehran-unlocker/releases)
-[![Platform](https://img.shields.io/badge/Platform-Linux%20x86__64-orange.svg)](#نصب-و-راه‌اندازی)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20x86__64-orange.svg)](#نصب-و-راه‌اندازی)
 [![Language](https://img.shields.io/badge/UI-Persian%20%2F%20English-purple.svg)](#ویژگی‌های-کلیدی)
 
 </div>
@@ -44,12 +44,13 @@
 
 ### روش ۱: نصب از فایل آماده (Release) — پیشنهادی
 
-1. آخرین نسخه را از صفحه [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases) دانلود کنید (`mehran-unlocker-v1.0.1-linux-x86_64.tar.gz`).
+#### لینوکس (Linux)
+1. آخرین نسخه را از صفحه [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases) دانلود کنید (`mehran-unlocker-v1.0.2-linux-x86_64.tar.gz`).
 2. فایل را استخراج کرده و اسکریپت نصب را اجرا کنید:
 
 ```bash
-tar -xzf mehran-unlocker-v1.0.1-linux-x86_64.tar.gz
-cd mehran-unlocker-v1.0.1-linux-x86_64
+tar -xzf mehran-unlocker-v1.0.2-linux-x86_64.tar.gz
+cd mehran-unlocker-v1.0.2-linux-x86_64
 bash linux/install.sh
 ```
 
@@ -58,6 +59,10 @@ bash linux/install.sh
 ```bash
 mehran-unlocker
 ```
+
+#### ویندوز (Windows)
+1. فایل `mehran-unlocker-v1.0.2-windows-x86_64.zip` را از صفحه [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases) دانلود و استخراج کنید.
+2. فایل `mehran_unlocker.exe` را اجرا کنید. (در صورتی که فایل‌های هسته در پوشه `core/` نبودند، می‌توانید `arman-vpn-core.exe` را در پوشه `core/` کنار `mehran_unlocker.exe` قرار دهید).
 
 ### روش ۲: بیلد از سورس (Build from Source)
 

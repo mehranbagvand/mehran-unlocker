@@ -124,17 +124,51 @@ pub fn run_browser_signin(client: &VpnClient) -> Result<Value, String> {
 }
 
 fn find_chromium_browser() -> Option<String> {
-    for bin in BROWSER_CANDIDATES {
-        if let Ok(out) = Command::new("which").arg(bin).output() {
-            if out.status.success() {
-                let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                if !p.is_empty() {
-                    return Some(p);
+    #[cfg(windows)]
+    {
+        let mut paths = Vec::new();
+        for env_key in ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"] {
+            if let Ok(base) = std::env::var(env_key) {
+                let p = PathBuf::from(&base);
+                paths.push(p.join("Google/Chrome/Application/chrome.exe"));
+                paths.push(p.join("Microsoft/Edge/Application/msedge.exe"));
+                paths.push(p.join("BraveSoftware/Brave-Browser/Application/brave.exe"));
+            }
+        }
+        for p in paths {
+            if p.is_file() {
+                return Some(p.to_string_lossy().to_string());
+            }
+        }
+        for bin in ["chrome.exe", "msedge.exe", "brave.exe"] {
+            if let Ok(out) = Command::new("where").arg(bin).output() {
+                if out.status.success() {
+                    if let Some(first) = String::from_utf8_lossy(&out.stdout).lines().next() {
+                        let trimmed = first.trim();
+                        if !trimmed.is_empty() {
+                            return Some(trimmed.to_string());
+                        }
+                    }
                 }
             }
         }
+        return None;
     }
-    None
+
+    #[cfg(not(windows))]
+    {
+        for bin in BROWSER_CANDIDATES {
+            if let Ok(out) = Command::new("which").arg(bin).output() {
+                if out.status.success() {
+                    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !p.is_empty() {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+        None
+    }
 }
 
 fn pick_free_port() -> Result<u16, String> {

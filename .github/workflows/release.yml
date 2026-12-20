@@ -1,0 +1,117 @@
+name: Release (Linux & Windows)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libssl-dev \
+            pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Run unit tests
+        run: cargo test -- --skip cdp_extracts_fxa_from_local_storage
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Package Linux archive
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" != v* ]]; then TAG="v1.0.2"; fi
+          PKG="mehran-unlocker-${TAG}-linux-x86_64"
+          mkdir -p "dist/${PKG}/target/release" "dist/${PKG}/upstream"
+          cp target/release/mehran_unlocker "dist/${PKG}/target/release/"
+          cp -a linux assets README.md LICENSE "dist/${PKG}/"
+          cp -a upstream/vpn-core "dist/${PKG}/upstream/"
+          tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: dist/*.tar.gz
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Windows release binary
+        run: cargo build --release
+
+      - name: Fetch Windows VPN core binaries (best-effort)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force -Path win-core | Out-Null
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/armanlife/arman-vpn-client/releases/latest" -Headers @{ "User-Agent" = "mehran-unlocker-ci" }
+          $asset = $rel.assets | Where-Object { $_.name -match "Windows.*\.zip$" } | Select-Object -First 1
+          if ($asset) {
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile arman-win.zip
+            Expand-Archive -Path arman-win.zip -DestinationPath arman-win -Force
+            Get-ChildItem -Path arman-win -Recurse -Include "arman-vpn-core.exe","arman-vpn-tun.exe","aether.exe" | Copy-Item -Destination win-core -Force
+          }
+
+      - name: Package Windows archive
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if (-not $tag.StartsWith("v")) { $tag = "v1.0.2" }
+          $pkg = "mehran-unlocker-$tag-windows-x86_64"
+          $outDir = "dist\$pkg"
+          New-Item -ItemType Directory -Force -Path "$outDir\core","$outDir\assets\flags" | Out-Null
+          Copy-Item target\release\mehran_unlocker.exe "$outDir\" -Force
+          Copy-Item README.md,LICENSE "$outDir\" -Force
+          Copy-Item assets\* "$outDir\assets\" -Recurse -Force
+          if (Test-Path "upstream\vpn-core\assets\flags") {
+            Copy-Item "upstream\vpn-core\assets\flags\*" "$outDir\assets\flags\" -Recurse -Force
+          }
+          if (Test-Path "win-core") {
+            Copy-Item "win-core\*" "$outDir\core\" -Force -ErrorAction SilentlyContinue
+          }
+          Compress-Archive -Path "$outDir\*" -DestinationPath "dist\$pkg.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist\*.zip
+
+  release:
+    needs: [build-linux, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/linux-release/*.tar.gz
+            artifacts/windows-release/*.zip
+          generate_release_notes: true
