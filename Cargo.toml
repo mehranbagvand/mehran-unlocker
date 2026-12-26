@@ -1,6 +1,6 @@
 [package]
 name = "mehran_unlocker"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2021"
 description = "Mehran Unlocker — Unified VPN, Proxy & Sign-in Unlocker"
 authors = ["Mehran Bagvand"]

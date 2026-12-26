@@ -46,12 +46,12 @@ All app data, ports, and configurations are stored in an **isolated directory**,
 ### Option 1: Prebuilt Release (Recommended)
 
 #### Linux
-1. Download `mehran-unlocker-v1.0.3-linux-x86_64.tar.gz` from [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases/latest).
+1. Download `mehran-unlocker-v1.0.4-linux-x86_64.tar.gz` from [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases/latest).
 2. Extract and run the installer:
 
 ```bash
-tar -xzf mehran-unlocker-v1.0.3-linux-x86_64.tar.gz
-cd mehran-unlocker-v1.0.3-linux-x86_64
+tar -xzf mehran-unlocker-v1.0.4-linux-x86_64.tar.gz
+cd mehran-unlocker-v1.0.4-linux-x86_64
 bash linux/install.sh
 ```
 
@@ -62,7 +62,7 @@ mehran-unlocker
 ```
 
 #### Windows
-1. Download and extract `mehran-unlocker-v1.0.3-windows-x86_64.zip` from [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases/latest).
+1. Download and extract `mehran-unlocker-v1.0.4-windows-x86_64.zip` from [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases/latest).
 2. Run `mehran_unlocker.exe` (place `arman-vpn-core.exe` in `core/` next to `mehran_unlocker.exe` if not bundled).
 
 ### Option 2: Build from Source
@@ -79,7 +79,7 @@ bash linux/install.sh
 ## Roadmap 🗺️
 
 See **[ROADMAP.md](ROADMAP.md)** for full milestones and **[CHANGELOG.md](CHANGELOG.md)** for release history:
-- **v1.0.3 (Current)**: Bilingual RTL/LTR UI, System Proxy / TUN / Local Proxy, Sign-in Unlocker with verification code & email link polling, Linux & Windows releases
+- **v1.0.4 (Current)**: Bilingual RTL/LTR UI, System Proxy / TUN / Local Proxy, Sign-in Unlocker with verification code & email link polling, Linux & Windows releases
 - **v1.1.0**: System tray icon, auto-connect on startup, macOS support
 - **v1.2.0**: Enhanced per-app split tunneling UI, import/export routing presets, keyboard shortcuts
 - **v1.3.0+**: Live latency/traffic graphs, quick multi-account switcher, smart diagnostics

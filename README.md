@@ -48,12 +48,12 @@
 ### روش ۱: نصب از فایل آماده (Release) — پیشنهادی
 
 #### لینوکس (Linux)
-1. آخرین نسخه را از صفحه [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases/latest) دانلود کنید (`mehran-unlocker-v1.0.3-linux-x86_64.tar.gz`).
+1. آخرین نسخه را از صفحه [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases/latest) دانلود کنید (`mehran-unlocker-v1.0.4-linux-x86_64.tar.gz`).
 2. فایل را استخراج کرده و اسکریپت نصب را اجرا کنید:
 
 ```bash
-tar -xzf mehran-unlocker-v1.0.3-linux-x86_64.tar.gz
-cd mehran-unlocker-v1.0.3-linux-x86_64
+tar -xzf mehran-unlocker-v1.0.4-linux-x86_64.tar.gz
+cd mehran-unlocker-v1.0.4-linux-x86_64
 bash linux/install.sh
 ```
 
@@ -64,7 +64,7 @@ mehran-unlocker
 ```
 
 #### ویندوز (Windows)
-1. فایل `mehran-unlocker-v1.0.3-windows-x86_64.zip` را از صفحه [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases/latest) دانلود و استخراج کنید.
+1. فایل `mehran-unlocker-v1.0.4-windows-x86_64.zip` را از صفحه [Releases](https://github.com/mehranbagvand/mehran-unlocker/releases/latest) دانلود و استخراج کنید.
 2. فایل `mehran_unlocker.exe` را اجرا کنید. (در صورتی که فایل‌های هسته در پوشه `core/` نبودند، می‌توانید `arman-vpn-core.exe` را در پوشه `core/` کنار `mehran_unlocker.exe` قرار دهید).
 
 ### روش ۲: بیلد از سورس (Build from Source)
@@ -105,7 +105,7 @@ mehran-unlocker/
 ## نقشه راه (Roadmap) 🗺️
 
 برای مشاهده برنامه توسعه کامل، نسخه‌های آینده و ویژگی‌های در دست ساخت، فایل **[ROADMAP.md](ROADMAP.md)** را ببینید:
-- **نسخه فعلی (`v1.0.3`)**: رابط دوزبانه RTL/LTR، سه حالت شبکه، آنلاکر ورود با کد تایید و لینک ایمیل، و بیلد لینوکس/ویندوز
+- **نسخه فعلی (`v1.0.4`)**: رابط دوزبانه RTL/LTR، سه حالت شبکه، آنلاکر ورود با کد تایید و لینک ایمیل، و بیلد لینوکس/ویندوز
 - **نسخه `v1.1.0`**: آیکون سینی سیستم (System Tray)، اتصال خودکار هنگام اجرا و پشتیبانی از macOS
 - **نسخه `v1.2.0`**: بهبود Split Tunneling، پروفایل‌های مسیریابی (Import/Export) و میانبرهای صفحه‌کلید
 - **نسخه `v1.3.0+`**: نمودار زنده پینگ/ترافیک، مدیریت چنداکانته سریع و عیب‌یابی هوشمند
