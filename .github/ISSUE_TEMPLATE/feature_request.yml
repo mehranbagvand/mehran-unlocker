@@ -1,0 +1,17 @@
+name: Feature Request / پیشنهاد ویژگی جدید
+description: Suggest an improvement or new feature for Mehran Unlocker
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Need / مشکل یا نیاز چیست؟
+      description: Describe what you want to achieve.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution / راه‌حل پیشنهادی
+      description: How should this feature work?
