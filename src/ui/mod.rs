@@ -120,6 +120,11 @@ pub enum BgResult {
     BackupData(String),
     SignIn(Result<Value, String>),
     GitResult(Result<String, String>),
+    UpdateCheckResult(Result<crate::updater::UpdateCheck, String>),
+    #[allow(dead_code)]
+    RollbackMode { prev: NetworkMode, err: String },
+    RollbackLocation { prev_auto: bool, prev_loc: String, err: String },
+    RollbackAccounts { prev: Option<AccountsResponse>, err: String },
     ActionError(String),
 }
 
@@ -158,6 +163,9 @@ pub struct AppState {
     pub status_in_flight: bool,
     pub git_busy: bool,
     pub git_status_msg: Option<String>,
+    pub latest_release_url: Option<String>,
+    pub pending_mode_rollback: Option<NetworkMode>,
+    pub pending_location_rollback: Option<(bool, String)>,
     pub signin_email: String,
     pub signin_password: String,
     pub signin_code: String,
@@ -255,6 +263,9 @@ impl AppState {
             status_in_flight: false,
             git_busy: false,
             git_status_msg: None,
+            latest_release_url: None,
+            pending_mode_rollback: None,
+            pending_location_rollback: None,
             signin_email: String::new(),
             signin_password: String::new(),
             signin_code: String::new(),
@@ -472,6 +483,36 @@ impl AppState {
                         Err(e) => self.git_status_msg = Some(e),
                     }
                 }
+                BgResult::UpdateCheckResult(r) => {
+                    self.git_busy = false;
+                    match r {
+                        Ok(chk) => {
+                            self.git_status_msg = Some(chk.summary);
+                            self.latest_release_url = chk.release_url;
+                        }
+                        Err(e) => {
+                            self.git_status_msg = Some(e);
+                            self.latest_release_url = None;
+                        }
+                    }
+                }
+                BgResult::RollbackMode { prev, err } => {
+                    self.network_mode = prev;
+                    self.last_error = Some(err);
+                }
+                BgResult::RollbackLocation {
+                    prev_auto,
+                    prev_loc,
+                    err,
+                } => {
+                    self.auto_location = prev_auto;
+                    self.selected_location = prev_loc;
+                    self.last_error = Some(err);
+                }
+                BgResult::RollbackAccounts { prev, err } => {
+                    self.accounts_info = prev;
+                    self.last_error = Some(err);
+                }
                 BgResult::ActionError(e) => self.last_error = Some(e),
                 _ => {}
             }
@@ -498,8 +539,23 @@ impl AppState {
                 OrchestratorEvent::Finished(res) => {
                     self.orchestrator_progress = None;
                     match res {
-                        Ok(_) => self.last_error = None,
-                        Err(e) => self.last_error = Some(e),
+                        Ok(_) => {
+                            self.last_error = None;
+                            self.pending_mode_rollback = None;
+                            self.pending_location_rollback = None;
+                        }
+                        Err(e) => {
+                            if let Some(prev_mode) = self.pending_mode_rollback.take() {
+                                self.network_mode = prev_mode;
+                            }
+                            if let Some((prev_auto, prev_loc)) =
+                                self.pending_location_rollback.take()
+                            {
+                                self.auto_location = prev_auto;
+                                self.selected_location = prev_loc;
+                            }
+                            self.last_error = Some(e);
+                        }
                     }
                     self.refresh_vpn_status();
                 }
@@ -772,12 +828,18 @@ impl AppState {
 
     pub fn toggle_account_enabled(&mut self, id: &str, enabled: bool) {
         self.last_error = None;
+        let prev = self.accounts_info.clone();
+        if let Some(info) = &mut self.accounts_info {
+            if let Some(acc) = info.accounts.iter_mut().find(|a| a.id == id) {
+                acc.enabled = enabled;
+            }
+        }
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         let id = id.to_string();
         thread::spawn(move || {
-            if let Err(e) = client.set_account_enabled(&id, enabled) {
-                let _ = tx.send(BgResult::ActionError(e));
+            if let Err(err) = client.set_account_enabled(&id, enabled) {
+                let _ = tx.send(BgResult::RollbackAccounts { prev, err });
             }
             let _ = tx.send(BgResult::Accounts(client.get_accounts()));
             let _ = tx.send(BgResult::Status(client.get_status()));
@@ -928,12 +990,18 @@ impl AppState {
 
     pub fn activate_account(&mut self, id: &str) {
         self.last_error = None;
+        let prev = self.accounts_info.clone();
+        if let Some(info) = &mut self.accounts_info {
+            for acc in &mut info.accounts {
+                acc.active = acc.id == id;
+            }
+        }
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         let id = id.to_string();
         thread::spawn(move || {
-            if let Err(e) = client.activate_account(&id) {
-                let _ = tx.send(BgResult::ActionError(e));
+            if let Err(err) = client.activate_account(&id) {
+                let _ = tx.send(BgResult::RollbackAccounts { prev, err });
             }
             let _ = tx.send(BgResult::Accounts(client.get_accounts()));
             let _ = tx.send(BgResult::Status(client.get_status()));
@@ -956,12 +1024,40 @@ impl AppState {
 
     pub fn delete_account(&mut self, id: &str) {
         self.last_error = None;
+        let prev = self.accounts_info.clone();
+        if let Some(info) = &mut self.accounts_info {
+            info.accounts.retain(|a| a.id != id);
+        }
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         let id = id.to_string();
         thread::spawn(move || {
-            if let Err(e) = client.delete_account(&id) {
-                let _ = tx.send(BgResult::ActionError(e));
+            if let Err(err) = client.delete_account(&id) {
+                let _ = tx.send(BgResult::RollbackAccounts { prev, err });
+            }
+            let _ = tx.send(BgResult::Accounts(client.get_accounts()));
+            let _ = tx.send(BgResult::Status(client.get_status()));
+        });
+    }
+
+    pub fn reorder_accounts(&mut self, ids: Vec<String>) {
+        self.last_error = None;
+        let prev = self.accounts_info.clone();
+        if let Some(info) = &mut self.accounts_info {
+            let mut reordered = Vec::with_capacity(info.accounts.len());
+            for id in &ids {
+                if let Some(pos) = info.accounts.iter().position(|a| &a.id == id) {
+                    reordered.push(info.accounts.remove(pos));
+                }
+            }
+            reordered.append(&mut info.accounts);
+            info.accounts = reordered;
+        }
+        let client = self.vpn_client.clone();
+        let tx = self.bg_tx.clone();
+        thread::spawn(move || {
+            if let Err(err) = client.reorder_accounts(&ids) {
+                let _ = tx.send(BgResult::RollbackAccounts { prev, err });
             }
             let _ = tx.send(BgResult::Accounts(client.get_accounts()));
             let _ = tx.send(BgResult::Status(client.get_status()));
@@ -975,19 +1071,7 @@ impl AppState {
         self.git_busy = true;
         let tx = self.bg_tx.clone();
         thread::spawn(move || {
-            let repo = resolve_repo_dir();
-            let res = run_git_cmd(&repo, &["fetch", "origin", "main"])
-                .and_then(|_| run_git_cmd(&repo, &["status", "-sb"]))
-                .and_then(|st| {
-                    let log = run_git_cmd(&repo, &["log", "-1", "--oneline", "HEAD..origin/main"])
-                        .unwrap_or_default();
-                    if log.trim().is_empty() {
-                        Ok(format!("{st}\nUp to date."))
-                    } else {
-                        Ok(format!("{st}\nAvailable:\n{log}"))
-                    }
-                });
-            let _ = tx.send(BgResult::GitResult(res));
+            let _ = tx.send(BgResult::UpdateCheckResult(crate::updater::check_update()));
         });
     }
 
@@ -998,21 +1082,7 @@ impl AppState {
         self.git_busy = true;
         let tx = self.bg_tx.clone();
         thread::spawn(move || {
-            let repo = resolve_repo_dir();
-            let res = run_git_cmd(&repo, &["pull", "--ff-only", "origin", "main"]).and_then(|out| {
-                let build = std::process::Command::new("bash")
-                    .arg("-c")
-                    .arg("cargo build --release && bash linux/install.sh")
-                    .current_dir(&repo)
-                    .output()
-                    .map_err(|e| format!("Rebuild failed: {e}"))?;
-                if build.status.success() {
-                    Ok(format!("{out}\nRebuild & install completed. Restart app to use new version."))
-                } else {
-                    Err(String::from_utf8_lossy(&build.stderr).to_string())
-                }
-            });
-            let _ = tx.send(BgResult::GitResult(res));
+            let _ = tx.send(BgResult::GitResult(crate::updater::pull_and_rebuild()));
         });
     }
 
@@ -1046,6 +1116,9 @@ impl AppState {
         if !self.has_account() {
             return;
         }
+        let prev = self.network_mode;
+        self.network_mode = mode;
+        self.pending_mode_rollback = Some(prev);
         self.last_error = None;
         self.orchestrator_rx = Some(spawn_switch_mode(self.vpn_client.clone(), mode));
     }
@@ -1054,6 +1127,13 @@ impl AppState {
         if !self.has_account() {
             return;
         }
+        let prev_auto = self.auto_location;
+        let prev_loc = self.selected_location.clone();
+        self.auto_location = code == "REC" || code.is_empty();
+        if !self.auto_location {
+            self.selected_location = code.to_string();
+        }
+        self.pending_location_rollback = Some((prev_auto, prev_loc));
         self.last_error = None;
         self.orchestrator_rx = Some(spawn_switch_location(
             self.vpn_client.clone(),
@@ -1065,12 +1145,23 @@ impl AppState {
         if !self.has_account() {
             return;
         }
+        let prev_auto = self.auto_location;
+        let prev_loc = self.selected_location.clone();
+        self.auto_location = code == "REC" || code.is_empty();
+        if !self.auto_location {
+            self.selected_location = code.to_string();
+        }
+        self.last_error = None;
         let client = self.vpn_client.clone();
         let tx = self.bg_tx.clone();
         let code = code.to_string();
         thread::spawn(move || {
-            if let Err(e) = client.set_location(&code) {
-                let _ = tx.send(BgResult::ActionError(e));
+            if let Err(err) = client.set_location(&code) {
+                let _ = tx.send(BgResult::RollbackLocation {
+                    prev_auto,
+                    prev_loc,
+                    err,
+                });
             } else {
                 let _ = tx.send(BgResult::Status(client.get_status()));
             }
@@ -1304,29 +1395,6 @@ fn draw_nav_icon(painter: &egui::Painter, center: egui::Pos2, icon: NavIcon, col
                 stroke,
             );
         }
-    }
-}
-
-fn resolve_repo_dir() -> std::path::PathBuf {
-    if let Ok(cwd) = std::env::current_dir() {
-        if cwd.join(".git").is_dir() {
-            return cwd;
-        }
-    }
-    let home = std::env::var("HOME").unwrap_or_default();
-    std::path::PathBuf::from(home).join("Downloads/mehran-unlocker")
-}
-
-fn run_git_cmd(repo: &std::path::Path, args: &[&str]) -> Result<String, String> {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(repo)
-        .output()
-        .map_err(|e| format!("git failed: {e}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).to_string())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).to_string())
     }
 }
 

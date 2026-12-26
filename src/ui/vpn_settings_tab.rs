@@ -342,7 +342,8 @@ fn render_accounts_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         ui.add_space(6.0);
         if let Some(acc) = &state.accounts_info {
             let items = acc.accounts.clone();
-            for a in items {
+            let count = items.len();
+            for (i, a) in items.iter().enumerate() {
                 egui::Frame::new()
                     .fill(Color32::from_rgb(24, 32, 46))
                     .corner_radius(8.0)
@@ -361,6 +362,22 @@ fn render_accounts_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                                 Color32::from_rgb(148, 163, 184)
                             };
                             ui.label(RichText::new(format!("{badge}{}", a.email)).color(col).strong());
+                            if let Some(status) = a.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                                ui.label(
+                                    RichText::new(format!("[{status}]"))
+                                        .size(11.5)
+                                        .color(Color32::from_rgb(148, 163, 184)),
+                                );
+                            }
+                            if a.quota_unlimited == Some(true) {
+                                ui.label(
+                                    RichText::new("∞")
+                                        .size(12.5)
+                                        .strong()
+                                        .color(Color32::from_rgb(56, 189, 248)),
+                                )
+                                .on_hover_text("Unlimited");
+                            }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui.small_button(tr(lang, "btn_delete")).clicked() {
                                     state.delete_account(&a.id);
@@ -371,6 +388,20 @@ fn render_accounts_card(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                                 if !a.active && ui.small_button(tr(lang, "btn_activate")).clicked() {
                                     state.activate_account(&a.id);
                                 }
+                                ui.add_enabled_ui(i + 1 < count, |ui| {
+                                    if ui.small_button("▼").clicked() {
+                                        let mut new_ids: Vec<String> = items.iter().map(|x| x.id.clone()).collect();
+                                        new_ids.swap(i, i + 1);
+                                        state.reorder_accounts(new_ids);
+                                    }
+                                });
+                                ui.add_enabled_ui(i > 0, |ui| {
+                                    if ui.small_button("▲").clicked() {
+                                        let mut new_ids: Vec<String> = items.iter().map(|x| x.id.clone()).collect();
+                                        new_ids.swap(i, i - 1);
+                                        state.reorder_accounts(new_ids);
+                                    }
+                                });
                             });
                         });
                     });

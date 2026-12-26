@@ -172,6 +172,22 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                                 );
                             });
                     }
+
+                    if let Some(url) = &state.latest_release_url {
+                        ui.add_space(10.0);
+                        let release_btn = egui::Button::new(
+                            RichText::new(tr(lang, "btn_open_release"))
+                                .size(13.0)
+                                .strong()
+                                .color(Color32::WHITE),
+                        )
+                        .fill(Color32::from_rgb(37, 99, 235))
+                        .corner_radius(8.0)
+                        .min_size(egui::vec2(190.0, 34.0));
+                        if ui.add(release_btn).clicked() {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                        }
+                    }
                 });
         });
     });

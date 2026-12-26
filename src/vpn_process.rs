@@ -43,7 +43,11 @@ impl VpnProcess {
             self.owns_process = false;
         }
         let bin = self.core_bin.as_ref().ok_or_else(|| {
-            "VPN core binary not found in ~/.local/share/mehran-unlocker/core/".to_string()
+            if cfg!(windows) {
+                "VPN core binary not found. Expected core\\arman-vpn-core.exe next to mehran_unlocker.exe.".to_string()
+            } else {
+                "VPN core binary not found. Expected ~/.local/share/mehran-unlocker/core/arman-vpn-core.".to_string()
+            }
         })?;
         prepare_isolated_data_dir(&self.data_dir);
         let mut cmd = Command::new(bin);

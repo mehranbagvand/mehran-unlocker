@@ -288,7 +288,7 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             ui.add_space(4.0);
 
             // Segmented Network Mode Pill Bar (matches reference screenshot)
-            let mut mode_changed = false;
+            let mut clicked_mode: Option<NetworkMode> = None;
             ui.add_enabled_ui(has_account, |ui| {
                 centered_row(ui, "hero_mode_bar", |ui| {
                     egui::Frame::new()
@@ -297,30 +297,58 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                         .inner_margin(egui::Margin::symmetric(6, 5))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                mode_changed |= mode_segment(
+                                if mode_segment(
                                     ui,
-                                    &mut state.network_mode,
+                                    state.network_mode,
                                     NetworkMode::Tun,
                                     tr(lang, "mode_tun"),
-                                );
-                                mode_changed |= mode_segment(
+                                ) {
+                                    clicked_mode = Some(NetworkMode::Tun);
+                                }
+                                if mode_segment(
                                     ui,
-                                    &mut state.network_mode,
+                                    state.network_mode,
                                     NetworkMode::SystemProxy,
                                     tr(lang, "mode_sys_proxy"),
-                                );
-                                mode_changed |= mode_segment(
+                                ) {
+                                    clicked_mode = Some(NetworkMode::SystemProxy);
+                                }
+                                if mode_segment(
                                     ui,
-                                    &mut state.network_mode,
+                                    state.network_mode,
                                     NetworkMode::LocalProxyOnly,
                                     tr(lang, "mode_local"),
-                                );
+                                ) {
+                                    clicked_mode = Some(NetworkMode::LocalProxyOnly);
+                                }
                             });
                         });
                 });
             });
-            if mode_changed && vpn_up && !busy && has_account {
-                state.start_switch_mode(state.network_mode);
+            if let Some(mode) = clicked_mode {
+                let unsupported_err = match mode {
+                    NetworkMode::Tun
+                        if state.vpn_status.as_ref().is_some_and(|s| !s.tun_supported) =>
+                    {
+                        Some(tr(lang, "err_tun_unsupported"))
+                    }
+                    NetworkMode::SystemProxy
+                        if state
+                            .vpn_status
+                            .as_ref()
+                            .is_some_and(|s| !s.system_proxy_supported) =>
+                    {
+                        Some(tr(lang, "err_sys_proxy_unsupported"))
+                    }
+                    _ => None,
+                };
+                if let Some(err) = unsupported_err {
+                    state.last_error = Some(err.to_string());
+                } else if vpn_up && !busy && has_account {
+                    state.start_switch_mode(mode);
+                } else if !vpn_up {
+                    state.network_mode = mode;
+                }
             }
 
             let mode_desc = match state.network_mode {
@@ -420,11 +448,11 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
 
 fn mode_segment(
     ui: &mut egui::Ui,
-    current: &mut NetworkMode,
+    current: NetworkMode,
     target: NetworkMode,
     label: &str,
 ) -> bool {
-    let selected = *current == target;
+    let selected = current == target;
     let fill = if selected {
         Color32::from_rgb(59, 66, 107)
     } else {
@@ -440,11 +468,7 @@ fn mode_segment(
         .stroke(Stroke::NONE)
         .corner_radius(20.0)
         .min_size(egui::vec2(104.0, 32.0));
-    if ui.add(btn).clicked() && !selected {
-        *current = target;
-        return true;
-    }
-    false
+    ui.add(btn).clicked() && !selected
 }
 
 fn render_location_picker_card(
@@ -730,6 +754,7 @@ fn render_locations_page(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             ui.add_space(12.0);
 
             ui.columns(2, |cols| {
+                let mut auto_checked = state.auto_location;
                 let auto_resp = egui::Frame::new()
                     .fill(if state.auto_location {
                         Color32::from_rgb(16, 48, 66)
@@ -741,16 +766,20 @@ fn render_locations_page(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                     .show(&mut cols[0], |ui| {
                         ui.set_width(ui.available_width());
                         rtl_row(ui, rtl, |ui| {
-                            ui.checkbox(&mut state.auto_location, tr(lang, "auto_location"))
+                            ui.checkbox(&mut auto_checked, tr(lang, "auto_location"))
                         })
                     });
-                if auto_resp.inner.changed() && state.auto_location {
-                    if vpn_up {
-                        state.start_switch_location("REC");
+                if auto_resp.inner.changed() {
+                    if auto_checked {
+                        if vpn_up {
+                            state.start_switch_location("REC");
+                        } else {
+                            state.apply_location_selection("REC");
+                        }
+                        state.show_locations_page = false;
                     } else {
-                        state.apply_location_selection("REC");
+                        state.auto_location = false;
                     }
-                    state.show_locations_page = false;
                 }
 
                 cols[1].add(
@@ -815,8 +844,6 @@ fn render_locations_page(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 });
 
             if let Some(code) = chosen_code {
-                state.auto_location = code == "REC";
-                state.selected_location = code.clone();
                 if vpn_up {
                     state.start_switch_location(&code);
                 } else {

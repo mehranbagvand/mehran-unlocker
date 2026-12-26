@@ -18,8 +18,10 @@ where
 pub struct VpnStateInfo {
     #[serde(default, deserialize_with = "null_default")]
     pub phase: String,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub message: String,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub since: String,
 }
@@ -28,6 +30,7 @@ pub struct VpnStateInfo {
 pub struct VpnProxyInfo {
     #[serde(default, deserialize_with = "null_default")]
     pub listen: String,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub upstream: String,
     #[serde(default, deserialize_with = "null_default")]
@@ -36,8 +39,10 @@ pub struct VpnProxyInfo {
     pub country_name: String,
     #[serde(default, deserialize_with = "null_default")]
     pub city_name: String,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub transport: String,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub login_required: bool,
 }
@@ -46,6 +51,7 @@ pub struct VpnProxyInfo {
 pub struct ExitInfo {
     #[serde(default, deserialize_with = "null_default")]
     pub ipv4: String,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub ipv6: String,
     #[serde(default, deserialize_with = "null_default")]
@@ -54,6 +60,7 @@ pub struct ExitInfo {
     pub country_name: String,
     #[serde(default, deserialize_with = "null_default")]
     pub city: String,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub network: String,
 }
@@ -62,18 +69,24 @@ pub struct ExitInfo {
 pub struct WarpInfo {
     #[serde(default, deserialize_with = "null_default")]
     pub available: bool,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub only: bool,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub on: bool,
     #[serde(default, deserialize_with = "null_default")]
     pub active: bool,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub ready: bool,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub ways: Vec<String>,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub sni_names: Vec<String>,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub gateway: String,
     #[serde(default, deserialize_with = "null_default")]
@@ -84,6 +97,7 @@ pub struct WarpInfo {
     pub colo_city: String,
     #[serde(default, deserialize_with = "null_default")]
     pub latency: String,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub lines: Vec<String>,
 }
@@ -102,16 +116,20 @@ pub struct VpnStatus {
     pub active_account: Value,
     #[serde(default)]
     pub exit: Option<ExitInfo>,
+    #[allow(dead_code)]
     #[serde(default)]
     pub warp: Option<WarpInfo>,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "null_default")]
     pub system_proxy: String,
     #[serde(default, deserialize_with = "null_default")]
     pub system_proxy_supported: bool,
+    #[allow(dead_code)]
     #[serde(default)]
     pub tun: Value,
     #[serde(default, deserialize_with = "null_default")]
     pub tun_supported: bool,
+    #[allow(dead_code)]
     #[serde(default)]
     pub version: Option<String>,
     #[serde(default)]
@@ -163,12 +181,15 @@ impl LocationItem {
 pub struct LocationsResponse {
     #[serde(default)]
     pub locations: Vec<LocationItem>,
+    #[allow(dead_code)]
     #[serde(default)]
     pub pinged_at: Option<String>,
+    #[allow(dead_code)]
     #[serde(default)]
     pub pinged_through_warp: Option<bool>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RoutingSource {
     #[serde(default)]
@@ -177,6 +198,7 @@ pub struct RoutingSource {
     pub name: String,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RoutingInfo {
     #[serde(default)]
@@ -221,6 +243,7 @@ pub struct AccountItem {
 pub struct AccountsResponse {
     #[serde(default)]
     pub accounts: Vec<AccountItem>,
+    #[allow(dead_code)]
     #[serde(default)]
     pub switch_threshold_percent: Option<u32>,
 }
@@ -399,6 +422,7 @@ impl VpnClient {
         serde_json::from_value(v).map_err(|e| format!("Accounts parse error: {e}"))
     }
 
+    #[allow(dead_code)]
     pub fn get_usage(&self) -> Result<Value, String> {
         self.request("GET", "/api/usage", None)
     }

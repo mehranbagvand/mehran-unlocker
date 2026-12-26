@@ -5,6 +5,7 @@ mod flags;
 mod i18n;
 mod orchestrator;
 mod ui;
+mod updater;
 mod vpn_client;
 mod vpn_process;
 

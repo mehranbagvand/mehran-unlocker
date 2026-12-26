@@ -51,7 +51,6 @@ fn load_flag_svg(code: &str) -> Option<Vec<u8>> {
     let home = env::var("HOME").unwrap_or_default();
     if !home.is_empty() {
         dirs.push(Path::new(&home).join(".local/share/mehran-unlocker/assets/flags"));
-        dirs.push(Path::new(&home).join("Downloads/mehran-unlocker/upstream/vpn-core/assets/flags"));
     }
     for d in dirs {
         let p = d.join(&filename);
