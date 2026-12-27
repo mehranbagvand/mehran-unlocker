@@ -1,6 +1,6 @@
 [package]
 name = "mehran_unlocker"
-version = "1.0.4"
+version = "1.0.5"
 edition = "2021"
 description = "Mehran Unlocker — Unified VPN, Proxy & Sign-in Unlocker"
 authors = ["Mehran Bagvand"]
@@ -15,6 +15,10 @@ serde_json = "1.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
+ksni = { version = "0.4", default-features = false, features = ["blocking", "zruntime"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tray-icon = "0.29"
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 arboard = "3.6"

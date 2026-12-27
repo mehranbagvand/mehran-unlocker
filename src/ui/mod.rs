@@ -27,9 +27,18 @@ use crate::vpn_process::{VpnProcess, VPN_API_ADDR, VPN_PROXY_ADDR};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
     ProxyUnlock,
+    Servers,
     VpnSettings,
     ClassicUnlocker,
     About,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsSubTab {
+    Accounts,
+    Network,
+    Routing,
+    System,
 }
 
 #[derive(Debug, Clone)]
@@ -94,8 +103,8 @@ impl Default for VpnConfigEdit {
             dns_servers: "https://1.1.1.1/dns-query, https://8.8.8.8/dns-query, https://9.9.9.9/dns-query".to_string(),
             dns_fallback: true,
             routing_enabled: true,
-            routing_region: "ir".to_string(),
-            routing_direct: String::new(),
+            routing_region: crate::vpn_process::DEFAULT_IR_ROUTING_REGION.to_string(),
+            routing_direct: crate::vpn_process::default_ir_direct_rules_text(),
             routing_block: String::new(),
             routing_proxy: String::new(),
             verbose_logging: false,
@@ -107,6 +116,7 @@ pub enum BgResult {
     Status(Result<VpnStatus, String>),
     Locations(Result<Vec<LocationItem>, String>),
     PingDone(Result<Vec<LocationItem>, String>),
+    LivePingDone(Result<i64, String>),
     Settings(Result<Value, String>),
     Warp(Result<WarpInfo, String>),
     Routing(Result<RoutingInfo, String>),
@@ -121,6 +131,7 @@ pub enum BgResult {
     SignIn(Result<Value, String>),
     GitResult(Result<String, String>),
     UpdateCheckResult(Result<crate::updater::UpdateCheck, String>),
+    StartupUpdate(Option<crate::updater::UpdateCheck>),
     #[allow(dead_code)]
     RollbackMode { prev: NetworkMode, err: String },
     RollbackLocation { prev_auto: bool, prev_loc: String, err: String },
@@ -130,6 +141,7 @@ pub enum BgResult {
 
 pub struct AppState {
     pub tab: ActiveTab,
+    pub settings_subtab: SettingsSubTab,
     pub lang: Lang,
 
     pub worker: Arc<Worker>,
@@ -146,7 +158,6 @@ pub struct AppState {
     pub location_search: String,
     pub auto_location: bool,
     pub selected_location: String,
-    pub show_locations_page: bool,
     pub network_mode: NetworkMode,
     pub enable_sign_in_unlock: bool,
     pub enable_unlocker_proxy: bool,
@@ -160,10 +171,13 @@ pub struct AppState {
     pub vpn_logs: Vec<String>,
 
     pub pinging: bool,
+    pub live_pinging: bool,
+    pub live_ping_ms: Option<i64>,
     pub status_in_flight: bool,
     pub git_busy: bool,
     pub git_status_msg: Option<String>,
     pub latest_release_url: Option<String>,
+    pub update_available: bool,
     pub pending_mode_rollback: Option<NetworkMode>,
     pub pending_location_rollback: Option<(bool, String)>,
     pub signin_email: String,
@@ -191,6 +205,10 @@ pub struct AppState {
     pub last_error: Option<String>,
     pub last_poll: Instant,
     pub flags: FlagCache,
+    pub tray_rx: Option<Receiver<crate::tray::TrayCommand>>,
+    pub force_quit: bool,
+    pub show_close_prompt: bool,
+    pub show_signin_modal: bool,
 }
 
 impl AppState {
@@ -231,9 +249,21 @@ impl AppState {
                 let _ = tx.send(BgResult::Logs(client.get_logs()));
             });
         }
+        // Lightweight background check for newer GitHub releases on startup
+        {
+            let tx = bg_tx.clone();
+            thread::spawn(move || {
+                let _ = tx.send(BgResult::StartupUpdate(
+                    crate::updater::check_release_on_startup(),
+                ));
+            });
+        }
+
+        let tray_rx = crate::tray::spawn_tray(&cc.egui_ctx);
 
         let mut state = Self {
             tab: ActiveTab::ProxyUnlock,
+            settings_subtab: SettingsSubTab::Network,
             lang: Lang::Fa,
             worker,
             unlocker_events,
@@ -248,7 +278,6 @@ impl AppState {
             location_search: String::new(),
             auto_location: true,
             selected_location: "NL".to_string(),
-            show_locations_page: false,
             network_mode: NetworkMode::SystemProxy,
             enable_sign_in_unlock: true,
             enable_unlocker_proxy: true,
@@ -260,10 +289,13 @@ impl AppState {
             tun_programs: Vec::new(),
             vpn_logs: Vec::new(),
             pinging: false,
+            live_pinging: false,
+            live_ping_ms: None,
             status_in_flight: false,
             git_busy: false,
             git_status_msg: None,
             latest_release_url: None,
+            update_available: false,
             pending_mode_rollback: None,
             pending_location_rollback: None,
             signin_email: String::new(),
@@ -290,6 +322,10 @@ impl AppState {
             last_error: None,
             last_poll: Instant::now() - Duration::from_secs(10),
             flags: FlagCache::default(),
+            tray_rx,
+            force_quit: false,
+            show_close_prompt: false,
+            show_signin_modal: false,
         };
         state.refresh_vpn_all();
         state
@@ -335,6 +371,13 @@ impl AppState {
                             self.locations = locs;
                             self.last_error = None;
                         }
+                        Err(e) => self.last_error = Some(e),
+                    }
+                }
+                BgResult::LivePingDone(r) => {
+                    self.live_pinging = false;
+                    match r {
+                        Ok(ms) => self.live_ping_ms = Some(ms),
                         Err(e) => self.last_error = Some(e),
                     }
                 }
@@ -394,6 +437,7 @@ impl AppState {
                                 self.signin_captcha_texture = None;
                                 self.signin_error = None;
                                 self.signin_message = Some(tr(self.lang, "signin_success").to_string());
+                                self.show_signin_modal = false;
                                 self.refresh_vpn_all();
                             }
                             "failed" | "cancelled" => {
@@ -429,6 +473,7 @@ impl AppState {
                                 self.signin_captcha_texture = None;
                                 self.signin_error = None;
                                 self.signin_message = Some(tr(self.lang, "signin_success").to_string());
+                                self.show_signin_modal = false;
                                 self.refresh_vpn_all();
                             }
                             other => {
@@ -487,6 +532,7 @@ impl AppState {
                     self.git_busy = false;
                     match r {
                         Ok(chk) => {
+                            self.update_available = chk.release_url.is_some();
                             self.git_status_msg = Some(chk.summary);
                             self.latest_release_url = chk.release_url;
                         }
@@ -496,6 +542,12 @@ impl AppState {
                         }
                     }
                 }
+                BgResult::StartupUpdate(Some(chk)) => {
+                    self.update_available = true;
+                    self.latest_release_url = chk.release_url;
+                    self.git_status_msg = Some(chk.summary);
+                }
+                BgResult::StartupUpdate(None) => {}
                 BgResult::RollbackMode { prev, err } => {
                     self.network_mode = prev;
                     self.last_error = Some(err);
@@ -631,6 +683,53 @@ impl AppState {
                 .ping_locations()
                 .and_then(|_| client.get_locations().map(|r| r.locations));
             let _ = tx.send(BgResult::PingDone(res));
+            let _ = tx.send(BgResult::Status(client.get_status()));
+        });
+    }
+
+    pub fn trigger_live_ping(&mut self) {
+        if self.live_pinging {
+            return;
+        }
+        self.live_pinging = true;
+        self.last_error = None;
+        let proxy_addr = self
+            .vpn_status
+            .as_ref()
+            .map(|s| s.proxy_addr())
+            .unwrap_or_else(|| crate::vpn_process::VPN_PROXY_ADDR.to_string());
+        let tx = self.bg_tx.clone();
+        thread::spawn(move || {
+            let res = (|| -> Result<i64, String> {
+                use std::io::{Read, Write};
+                use std::net::{SocketAddr, TcpStream};
+                let addr: SocketAddr = proxy_addr
+                    .parse()
+                    .map_err(|e| format!("Invalid proxy address: {e}"))?;
+                let start = Instant::now();
+                let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(4))
+                    .map_err(|e| format!("Proxy connect failed: {e}"))?;
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                let req = "CONNECT www.google.com:443 HTTP/1.1\r\nHost: www.google.com:443\r\n\r\n";
+                stream
+                    .write_all(req.as_bytes())
+                    .map_err(|e| format!("Ping write failed: {e}"))?;
+                let mut buf = [0u8; 256];
+                let n = stream
+                    .read(&mut buf)
+                    .map_err(|e| format!("Ping read failed: {e}"))?;
+                let resp = String::from_utf8_lossy(&buf[..n]);
+                if resp.contains("200") {
+                    Ok(start.elapsed().as_millis().max(1) as i64)
+                } else {
+                    Err(format!(
+                        "Ping failed: {}",
+                        resp.lines().next().unwrap_or("unexpected response")
+                    ))
+                }
+            })();
+            let _ = tx.send(BgResult::LivePingDone(res));
         });
     }
 
@@ -686,9 +785,23 @@ impl AppState {
                 dns.insert("servers".into(), Value::Array(servers));
                 dns.insert("fallback_to_system".into(), Value::Bool(self.vpn_cfg_edit.dns_fallback));
             }
-            if let Some(routing) = obj.get_mut("routing").and_then(|v| v.as_object_mut()) {
+            let routing_obj = obj.entry("routing").or_insert_with(|| serde_json::json!({}));
+            if let Some(routing) = routing_obj.as_object_mut() {
+                if self.vpn_cfg_edit.routing_region.trim().is_empty() {
+                    self.vpn_cfg_edit.routing_region =
+                        crate::vpn_process::DEFAULT_IR_ROUTING_REGION.to_string();
+                }
+                if self.vpn_cfg_edit.routing_enabled
+                    && self.vpn_cfg_edit.routing_direct.trim().is_empty()
+                {
+                    self.vpn_cfg_edit.routing_direct =
+                        crate::vpn_process::default_ir_direct_rules_text();
+                }
                 routing.insert("enabled".into(), Value::Bool(self.vpn_cfg_edit.routing_enabled));
-                routing.insert("region".into(), Value::String(self.vpn_cfg_edit.routing_region.clone()));
+                routing.insert(
+                    "region".into(),
+                    Value::String(self.vpn_cfg_edit.routing_region.trim().to_string()),
+                );
                 for (key, raw) in [
                     ("direct", &self.vpn_cfg_edit.routing_direct),
                     ("block", &self.vpn_cfg_edit.routing_block),
@@ -882,6 +995,13 @@ impl AppState {
             }
             let _ = tx.send(BgResult::Warp(client.get_warp()));
         });
+    }
+
+    pub fn reset_routing_to_iran_default(&mut self) {
+        self.vpn_cfg_edit.routing_enabled = true;
+        self.vpn_cfg_edit.routing_region = crate::vpn_process::DEFAULT_IR_ROUTING_REGION.to_string();
+        self.vpn_cfg_edit.routing_direct = crate::vpn_process::default_ir_direct_rules_text();
+        self.save_vpn_settings();
     }
 
     pub fn update_routing(&mut self) {
@@ -1104,6 +1224,8 @@ impl AppState {
     }
 
     pub fn start_disconnect(&mut self, disable_sign_in_unlock: bool) {
+        self.live_ping_ms = None;
+        self.live_pinging = false;
         self.last_error = None;
         self.orchestrator_rx = Some(spawn_disconnect(
             self.vpn_client.clone(),
@@ -1172,7 +1294,27 @@ impl AppState {
 impl eframe::App for AppState {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll();
-        ui.ctx().request_repaint_after(Duration::from_millis(200));
+        let ctx = ui.ctx().clone();
+        if let Some(rx) = &self.tray_rx {
+            while let Ok(cmd) = rx.try_recv() {
+                match cmd {
+                    crate::tray::TrayCommand::Show => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    }
+                    crate::tray::TrayCommand::Quit => {
+                        self.force_quit = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
+            }
+        }
+        if !self.force_quit && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.show_close_prompt = true;
+        }
+        ctx.request_repaint_after(Duration::from_millis(200));
 
         let lang = self.lang;
 
@@ -1182,14 +1324,15 @@ impl eframe::App for AppState {
             egui::Panel::left("sidebar")
         };
 
+        let border_stroke = egui::Stroke::new(1.0, Color32::from_rgb(28, 38, 52));
         sidebar_panel
-            .exact_size(236.0)
+            .exact_size(214.0)
             .resizable(false)
             .frame(
                 egui::Frame::new()
                     .fill(Color32::from_rgb(12, 16, 23))
-                    .stroke(egui::Stroke::NONE)
-                    .inner_margin(egui::Margin::symmetric(14, 18)),
+                    .stroke(border_stroke)
+                    .inner_margin(egui::Margin::symmetric(12, 16)),
             )
             .show(ui, |ui| {
                 let rtl = lang.is_rtl();
@@ -1198,9 +1341,9 @@ impl eframe::App for AppState {
                 } else {
                     egui::Layout::left_to_right(egui::Align::Center)
                 };
-                // Brand Header (bounded height so it never stretches vertically in RTL)
+                // Compact Brand Header (bounded height so it never stretches vertically in RTL)
                 ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), 48.0),
+                    egui::vec2(ui.available_width(), 36.0),
                     header_layout,
                     |ui| {
                         ui.add(
@@ -1208,8 +1351,8 @@ impl eframe::App for AppState {
                                 "bytes://app_icon.png",
                                 include_bytes!("../../assets/icon.png"),
                             )
-                            .fit_to_exact_size(egui::vec2(42.0, 42.0))
-                            .corner_radius(10.0),
+                            .fit_to_exact_size(egui::vec2(32.0, 32.0))
+                            .corner_radius(8.0),
                         );
 
                         ui.add_space(6.0);
@@ -1219,23 +1362,30 @@ impl eframe::App for AppState {
                             egui::Align::LEFT
                         };
                         ui.with_layout(egui::Layout::top_down(text_align), |ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
                             ui.label(
                                 RichText::new(tr(lang, "app_title"))
                                     .family(title_font())
-                                    .size(19.0)
+                                    .size(15.0)
+                                    .strong()
                                     .color(Color32::from_rgb(241, 245, 249)),
                             );
                             ui.label(
-                                RichText::new(tr(lang, "app_subtitle"))
-                                    .size(10.5)
+                                RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                                    .size(10.0)
                                     .color(Color32::from_rgb(100, 116, 139)),
                             );
                         });
                     },
                 );
 
-                ui.add_space(18.0);
-                ui.separator();
+                ui.add_space(14.0);
+                let (sep_rect, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 1.0),
+                    egui::Sense::hover(),
+                );
+                ui.painter()
+                    .rect_filled(sep_rect, 0.0, Color32::from_rgb(28, 38, 52));
                 ui.add_space(12.0);
 
                 // Vertical Navigation Items with crisp vector icons
@@ -1245,37 +1395,46 @@ impl eframe::App for AppState {
                     ActiveTab::ProxyUnlock,
                     NavIcon::Shield,
                     tr(lang, "tab_proxy_unlock"),
-                    lang.is_rtl(),
+                    rtl,
                 );
-                ui.add_space(6.0);
+                ui.add_space(4.0);
+                sidebar_nav_item(
+                    ui,
+                    &mut self.tab,
+                    ActiveTab::Servers,
+                    NavIcon::Globe,
+                    tr(lang, "tab_servers"),
+                    rtl,
+                );
+                ui.add_space(4.0);
                 sidebar_nav_item(
                     ui,
                     &mut self.tab,
                     ActiveTab::VpnSettings,
                     NavIcon::Sliders,
                     tr(lang, "tab_vpn_settings"),
-                    lang.is_rtl(),
+                    rtl,
                 );
-                ui.add_space(6.0);
+                ui.add_space(4.0);
                 sidebar_nav_item(
                     ui,
                     &mut self.tab,
                     ActiveTab::ClassicUnlocker,
                     NavIcon::Key,
                     tr(lang, "tab_classic"),
-                    lang.is_rtl(),
+                    rtl,
                 );
-                ui.add_space(6.0);
+                ui.add_space(4.0);
                 sidebar_nav_item(
                     ui,
                     &mut self.tab,
                     ActiveTab::About,
                     NavIcon::Info,
                     tr(lang, "tab_about"),
-                    lang.is_rtl(),
+                    rtl,
                 );
 
-                // Push bottom controls to footer of sidebar
+                // Compact Footer
                 let bottom_align = if rtl {
                     egui::Align::RIGHT
                 } else {
@@ -1284,21 +1443,20 @@ impl eframe::App for AppState {
                 ui.with_layout(egui::Layout::bottom_up(bottom_align), |ui| {
                     ui.label(
                         RichText::new(tr(lang, "author_footer"))
-                            .size(11.0)
+                            .size(10.5)
                             .color(Color32::from_rgb(100, 116, 139)),
                     );
                     ui.add_space(8.0);
 
                     let lang_btn = egui::Button::new(
                         RichText::new(tr(lang, "lang_switch"))
-                            .size(12.5)
-                            .strong()
-                            .color(Color32::from_rgb(226, 232, 240)),
+                            .size(11.5)
+                            .color(Color32::from_rgb(203, 213, 225)),
                     )
-                    .fill(Color32::from_rgb(22, 29, 41))
-                    .stroke(egui::Stroke::NONE)
-                    .corner_radius(8.0)
-                    .min_size(egui::vec2(ui.available_width(), 34.0));
+                    .fill(Color32::from_rgb(20, 27, 38))
+                    .stroke(egui::Stroke::new(1.0, Color32::from_rgb(38, 49, 66)))
+                    .corner_radius(10.0)
+                    .min_size(egui::vec2(ui.available_width(), 32.0));
                     if ui.add(lang_btn).clicked() {
                         self.lang = self.lang.toggle();
                     }
@@ -1312,22 +1470,278 @@ impl eframe::App for AppState {
                     .fill(Color32::from_rgb(14, 19, 27))
                     .inner_margin(20.0),
             )
-            .show(ui, |ui| match self.tab {
-                ActiveTab::ProxyUnlock => proxy_unlock_tab::render(ui, self, lang),
-                ActiveTab::VpnSettings => vpn_settings_tab::render(ui, self, lang),
-                ActiveTab::ClassicUnlocker => classic_unlocker_tab::render(ui, self, lang),
-                ActiveTab::About => about_tab::render(ui, self, lang),
+            .show(ui, |ui| {
+                if self.update_available && self.tab != ActiveTab::About {
+                    let banner_layout = if lang.is_rtl() {
+                        egui::Layout::right_to_left(egui::Align::Center)
+                    } else {
+                        egui::Layout::left_to_right(egui::Align::Center)
+                    };
+                    egui::Frame::new()
+                        .fill(Color32::from_rgba_unmultiplied(62, 232, 181, 22))
+                        .stroke(egui::Stroke::new(
+                            1.0,
+                            Color32::from_rgba_unmultiplied(62, 232, 181, 75),
+                        ))
+                        .corner_radius(10.0)
+                        .inner_margin(egui::Margin::symmetric(12, 7))
+                        .show(ui, |ui| {
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(ui.available_width(), 24.0),
+                                banner_layout,
+                                |ui| {
+                                    ui.label(
+                                        RichText::new(tr(lang, "update_available_banner"))
+                                            .size(12.5)
+                                            .strong()
+                                            .color(Color32::from_rgb(110, 231, 183)),
+                                    );
+                                    let btn_layout = if lang.is_rtl() {
+                                        egui::Layout::left_to_right(egui::Align::Center)
+                                    } else {
+                                        egui::Layout::right_to_left(egui::Align::Center)
+                                    };
+                                    ui.with_layout(btn_layout, |ui| {
+                                        let btn = egui::Button::new(
+                                            RichText::new(tr(lang, "btn_view_update"))
+                                                .size(11.5)
+                                                .strong()
+                                                .color(Color32::from_rgb(9, 19, 24)),
+                                        )
+                                        .fill(Color32::from_rgb(62, 232, 181))
+                                        .stroke(egui::Stroke::NONE)
+                                        .corner_radius(8.0);
+                                        if ui.add(btn).clicked() {
+                                            self.tab = ActiveTab::About;
+                                        }
+                                    });
+                                },
+                            );
+                        });
+                    ui.add_space(10.0);
+                }
+                match self.tab {
+                    ActiveTab::ProxyUnlock => proxy_unlock_tab::render(ui, self, lang),
+                    ActiveTab::Servers => proxy_unlock_tab::render_servers_tab(ui, self, lang),
+                    ActiveTab::VpnSettings => vpn_settings_tab::render(ui, self, lang),
+                    ActiveTab::ClassicUnlocker => classic_unlocker_tab::render(ui, self, lang),
+                    ActiveTab::About => about_tab::render(ui, self, lang),
+                }
             });
+
+        if self.show_close_prompt {
+            render_close_prompt(&ctx, self, lang);
+        }
+        if self.show_signin_modal {
+            vpn_settings_tab::render_signin_modal(&ctx, self, lang);
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.worker.send(Cmd::Set(ag_unlocker::ops::Cap::OwnProxy, false));
         self.vpn_process.stop_if_owned(&self.vpn_client);
     }
+}
+
+fn render_close_prompt(ctx: &egui::Context, state: &mut AppState, lang: Lang) {
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        state.show_close_prompt = false;
+        return;
+    }
+
+    let screen_rect = ctx.content_rect();
+    let vpn_up = state
+        .vpn_status
+        .as_ref()
+        .map(|s| s.is_running())
+        .unwrap_or(false);
+    let rtl = lang.is_rtl();
+
+    // Dimmed modal backdrop that captures clicks to dismiss
+    egui::Area::new(egui::Id::new("close_prompt_backdrop"))
+        .order(egui::Order::Middle)
+        .fixed_pos(screen_rect.min)
+        .show(ctx, |ui| {
+            let resp = ui.allocate_response(screen_rect.size(), egui::Sense::click());
+            ui.painter().rect_filled(
+                screen_rect,
+                0.0,
+                Color32::from_rgba_unmultiplied(7, 10, 16, 185),
+            );
+            if resp.clicked() {
+                state.show_close_prompt = false;
+            }
+        });
+
+    // Centered sleek borderless modal card
+    egui::Area::new(egui::Id::new("close_prompt_card"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(Color32::from_rgb(19, 25, 36))
+                .stroke(egui::Stroke::new(1.0, Color32::from_rgb(44, 56, 76)))
+                .corner_radius(18.0)
+                .inner_margin(egui::Margin::symmetric(26, 24))
+                .shadow(egui::Shadow {
+                    offset: [0, 16],
+                    blur: 40,
+                    spread: 0,
+                    color: Color32::from_rgba_unmultiplied(0, 0, 0, 165),
+                })
+                .show(ui, |ui| {
+                    ui.set_width(356.0);
+                    ui.vertical_centered(|ui| {
+                        // Subtle emerald icon badge with custom minimize-to-tray glyph
+                        let (icon_rect, _) =
+                            ui.allocate_exact_size(egui::vec2(52.0, 52.0), egui::Sense::hover());
+                        let c = icon_rect.center();
+                        ui.painter().circle_filled(
+                            c,
+                            26.0,
+                            Color32::from_rgba_unmultiplied(62, 232, 181, 24),
+                        );
+                        ui.painter().circle_stroke(
+                            c,
+                            26.0,
+                            egui::Stroke::new(
+                                1.2,
+                                Color32::from_rgba_unmultiplied(62, 232, 181, 75),
+                            ),
+                        );
+                        let icon_col = Color32::from_rgb(62, 232, 181);
+                        let stroke = egui::Stroke::new(2.2, icon_col);
+                        // Crisp X (close) icon
+                        ui.painter().line_segment(
+                            [c + egui::vec2(-7.0, -7.0), c + egui::vec2(7.0, 7.0)],
+                            stroke,
+                        );
+                        ui.painter().line_segment(
+                            [c + egui::vec2(7.0, -7.0), c + egui::vec2(-7.0, 7.0)],
+                            stroke,
+                        );
+
+                        ui.add_space(12.0);
+                        ui.label(
+                            RichText::new(tr(lang, "close_prompt_title"))
+                                .family(title_font())
+                                .size(19.5)
+                                .strong()
+                                .color(Color32::from_rgb(241, 245, 249)),
+                        );
+
+                        ui.add_space(6.0);
+                        for line in tr(lang, "close_prompt_msg").lines() {
+                            ui.label(
+                                RichText::new(line)
+                                    .size(12.5)
+                                    .color(Color32::from_rgb(148, 163, 184)),
+                            );
+                        }
+
+                        ui.add_space(20.0);
+
+                        // Primary full-width button: Minimize to Background (with active-VPN subtitle inside)
+                        let btn_h = if vpn_up { 54.0 } else { 42.0 };
+                        let (btn_rect, btn_resp) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), btn_h),
+                            egui::Sense::click(),
+                        );
+                        let btn_fill = if btn_resp.hovered() {
+                            Color32::from_rgb(82, 240, 193)
+                        } else {
+                            Color32::from_rgb(62, 232, 181)
+                        };
+                        ui.painter().rect_filled(btn_rect, 12.0, btn_fill);
+                        if vpn_up {
+                            ui.painter().text(
+                                btn_rect.center() + egui::vec2(0.0, -9.0),
+                                egui::Align2::CENTER_CENTER,
+                                tr(lang, "close_prompt_minimize"),
+                                egui::FontId::proportional(13.5),
+                                Color32::from_rgb(9, 19, 24),
+                            );
+                            ui.painter().text(
+                                btn_rect.center() + egui::vec2(0.0, 10.0),
+                                egui::Align2::CENTER_CENTER,
+                                tr(lang, "close_prompt_vpn_on"),
+                                egui::FontId::proportional(11.0),
+                                Color32::from_rgba_unmultiplied(9, 19, 24, 190),
+                            );
+                        } else {
+                            ui.painter().text(
+                                btn_rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                tr(lang, "close_prompt_minimize"),
+                                egui::FontId::proportional(13.5),
+                                Color32::from_rgb(9, 19, 24),
+                            );
+                        }
+                        if btn_resp.clicked() {
+                            state.show_close_prompt = false;
+                            if state.tray_rx.is_some() {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                            } else {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                            }
+                        }
+
+                        ui.add_space(10.0);
+
+                        // Secondary row: Cancel & Quit side-by-side
+                        let gap = 10.0;
+                        let half_w = (ui.available_width() - gap) * 0.5;
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            let cancel_btn = egui::Button::new(
+                                RichText::new(tr(lang, "close_prompt_cancel"))
+                                    .size(12.5)
+                                    .color(Color32::from_rgb(203, 213, 225)),
+                            )
+                            .fill(Color32::from_rgb(28, 36, 50))
+                            .stroke(egui::Stroke::new(1.0, Color32::from_rgb(48, 60, 80)))
+                            .corner_radius(10.0)
+                            .min_size(egui::vec2(half_w, 38.0));
+
+                            let quit_btn = egui::Button::new(
+                                RichText::new(tr(lang, "close_prompt_quit"))
+                                    .size(12.5)
+                                    .color(Color32::from_rgb(252, 165, 165)),
+                            )
+                            .fill(Color32::from_rgb(42, 22, 28))
+                            .stroke(egui::Stroke::new(1.0, Color32::from_rgb(108, 42, 52)))
+                            .corner_radius(10.0)
+                            .min_size(egui::vec2(half_w, 38.0));
+
+                            if rtl {
+                                if ui.add(quit_btn).clicked() {
+                                    state.show_close_prompt = false;
+                                    state.force_quit = true;
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                }
+                                if ui.add(cancel_btn).clicked() {
+                                    state.show_close_prompt = false;
+                                }
+                            } else {
+                                if ui.add(cancel_btn).clicked() {
+                                    state.show_close_prompt = false;
+                                }
+                                if ui.add(quit_btn).clicked() {
+                                    state.show_close_prompt = false;
+                                    state.force_quit = true;
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                }
+                            }
+                        });
+                    });
+                });
+        });
 }
 
 #[derive(Clone, Copy)]
 enum NavIcon {
     Shield,
+    Globe,
     Sliders,
     Key,
     Info,
@@ -1336,6 +1750,18 @@ enum NavIcon {
 fn draw_nav_icon(painter: &egui::Painter, center: egui::Pos2, icon: NavIcon, color: Color32) {
     let stroke = egui::Stroke::new(1.7, color);
     match icon {
+        NavIcon::Globe => {
+            let r = 7.0;
+            painter.circle_stroke(center, r, stroke);
+            painter.line_segment(
+                [egui::pos2(center.x - r, center.y), egui::pos2(center.x + r, center.y)],
+                stroke,
+            );
+            painter.line_segment(
+                [egui::pos2(center.x, center.y - r), egui::pos2(center.x, center.y + r)],
+                stroke,
+            );
+        }
         NavIcon::Shield => {
             let pts = vec![
                 egui::pos2(center.x, center.y - 7.0),
@@ -1574,9 +2000,16 @@ fn parse_cfg_edit(cfg: &Value) -> VpnConfigEdit {
             e.routing_enabled = b;
         }
         if let Some(s) = r.get("region").and_then(|v| v.as_str()) {
-            e.routing_region = s.to_string();
+            if !s.trim().is_empty() {
+                e.routing_region = s.to_string();
+            }
         }
-        e.routing_direct = join_arr(r.get("direct"));
+        let direct = join_arr(r.get("direct"));
+        e.routing_direct = if direct.trim().is_empty() {
+            crate::vpn_process::default_ir_direct_rules_text()
+        } else {
+            direct
+        };
         e.routing_block = join_arr(r.get("block"));
         e.routing_proxy = join_arr(r.get("proxy"));
     }
@@ -1601,15 +2034,9 @@ fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
 
     fonts.font_data.insert(
-        "yekanbakh".to_string(),
+        "vazirmatn".to_string(),
         std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../../assets/fonts/YekanBakhFaNum-Regular.ttf"
-        ))),
-    );
-    fonts.font_data.insert(
-        "btitr".to_string(),
-        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../../assets/fonts/BTitrBold.ttf"
+            "../../assets/fonts/Vazirmatn-Regular.ttf"
         ))),
     );
     fonts.font_data.insert(
@@ -1619,17 +2046,16 @@ fn install_fonts(ctx: &egui::Context) {
         ))),
     );
 
-    // Body text: Yekan Bakh FaNum primary + NotoSans fallback
+    // Body text: Vazirmatn (native Persian RTL shaping + crisp English digits 0-9)
     let prop = fonts.families.entry(egui::FontFamily::Proportional).or_default();
     prop.insert(0, "notosans".to_string());
-    prop.insert(0, "yekanbakh".to_string());
+    prop.insert(0, "vazirmatn".to_string());
 
-    // Titles: B Titr Bold primary + Yekan Bakh FaNum + NotoSans fallback
+    // Titles: Vazirmatn + NotoSans fallback (avoids FaNum digits & keeps RTL shaping intact)
     fonts.families.insert(
         egui::FontFamily::Name("btitr".into()),
         vec![
-            "btitr".to_string(),
-            "yekanbakh".to_string(),
+            "vazirmatn".to_string(),
             "notosans".to_string(),
         ],
     );

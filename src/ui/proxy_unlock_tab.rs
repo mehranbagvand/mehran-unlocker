@@ -6,11 +6,13 @@ use crate::ui::{ActiveTab, AppState};
 
 pub fn render(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
     with_rtl_layout(ui, lang, |ui| {
-        if state.show_locations_page {
-            render_locations_page(ui, state, lang);
-        } else {
-            render_hero_screen(ui, state, lang);
-        }
+        render_hero_screen(ui, state, lang);
+    });
+}
+
+pub fn render_servers_tab(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
+    with_rtl_layout(ui, lang, |ui| {
+        render_locations_page(ui, state, lang);
     });
 }
 
@@ -208,12 +210,78 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
             } else {
                 Color32::WHITE
             };
-            ui.label(
-                RichText::new(orb_caption)
-                    .family(title_font())
-                    .size(26.0)
-                    .color(caption_col),
-            );
+            let ping_label: Option<(String, Color32)> = if vpn_up {
+                if let Some(ms) = state.live_ping_ms.or(loc_ping) {
+                    let col = if ms < 120 {
+                        Color32::from_rgb(62, 232, 181)
+                    } else if ms < 250 {
+                        Color32::from_rgb(251, 191, 36)
+                    } else {
+                        Color32::from_rgb(248, 113, 113)
+                    };
+                    Some((format!("{ms} ms"), col))
+                } else {
+                    state
+                        .vpn_status
+                        .as_ref()
+                        .and_then(|s| s.warp.as_ref())
+                        .map(|w| w.latency.trim())
+                        .filter(|s| !s.is_empty())
+                        .map(|s| (s.to_string(), Color32::from_rgb(62, 232, 181)))
+                }
+            } else {
+                None
+            };
+            let mut reping_clicked = false;
+            centered_row(ui, "hero_caption_row", |ui| {
+                ui.label(
+                    RichText::new(orb_caption)
+                        .family(title_font())
+                        .size(26.0)
+                        .color(caption_col),
+                );
+                if vpn_up {
+                    if let Some((ping_txt, ping_col)) = ping_label {
+                        ui.add_space(10.0);
+                        if state.live_pinging {
+                            ui.spinner();
+                            ui.label(
+                                RichText::new(tr(lang, "pinging"))
+                                    .size(11.5)
+                                    .color(Color32::from_rgb(96, 165, 250)),
+                            );
+                        } else {
+                            let ping_btn = egui::Button::new(
+                                RichText::new(format!("Ping {ping_txt}"))
+                                    .size(11.5)
+                                    .strong()
+                                    .color(ping_col),
+                            )
+                            .fill(Color32::from_rgb(22, 32, 46))
+                            .stroke(Stroke::new(
+                                1.0,
+                                Color32::from_rgba_unmultiplied(
+                                    ping_col.r(),
+                                    ping_col.g(),
+                                    ping_col.b(),
+                                    70,
+                                ),
+                            ))
+                            .corner_radius(12.0);
+                            if ui
+                                .add(ping_btn)
+                                .on_hover_text(tr(lang, "ping_servers"))
+                                .clicked()
+                            {
+                                reping_clicked = true;
+                            }
+                        }
+                    }
+                }
+            });
+            if reping_clicked {
+                state.trigger_live_ping();
+            }
 
             if vpn_up {
                 let ip_val = state
@@ -421,6 +489,31 @@ fn render_hero_screen(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                         Color32::from_rgb(253, 224, 71),
                     );
                 }
+                ui.add_space(6.0);
+                let (bypass_key, bypass_bg, bypass_fg) = if state.vpn_cfg_edit.routing_enabled {
+                    (
+                        "iran_bypass_active",
+                        Color32::from_rgb(18, 64, 82),
+                        Color32::from_rgb(103, 232, 249),
+                    )
+                } else {
+                    (
+                        "iran_bypass_inactive",
+                        Color32::from_rgb(51, 58, 72),
+                        Color32::from_rgb(148, 163, 184),
+                    )
+                };
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new(tr(lang, bypass_key)).size(11.5).strong().color(bypass_fg))
+                            .fill(bypass_bg)
+                            .stroke(Stroke::NONE)
+                            .corner_radius(20.0),
+                    )
+                    .clicked()
+                {
+                    state.tab = ActiveTab::VpnSettings;
+                }
                 ui.add_space(8.0);
                 ui.add_enabled_ui(has_account, |ui| {
                     ui.checkbox(
@@ -579,7 +672,7 @@ fn render_location_picker_card(
     if ping_clicked {
         state.trigger_ping_locations();
     } else if card_resp.clicked() {
-        state.show_locations_page = true;
+        state.tab = ActiveTab::Servers;
     }
 }
 
@@ -700,19 +793,6 @@ fn render_locations_page(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             rtl_row(ui, rtl, |ui| {
-                let back_btn = egui::Button::new(
-                    RichText::new(tr(lang, "btn_back"))
-                        .size(13.0)
-                        .strong()
-                        .color(Color32::WHITE),
-                )
-                .fill(Color32::from_rgb(28, 36, 52))
-                .stroke(Stroke::NONE)
-                .corner_radius(8.0);
-                if ui.add(back_btn).clicked() {
-                    state.show_locations_page = false;
-                }
-                ui.add_space(10.0);
                 ui.label(
                     RichText::new(tr(lang, "location_title"))
                         .family(title_font())
@@ -776,7 +856,7 @@ fn render_locations_page(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                         } else {
                             state.apply_location_selection("REC");
                         }
-                        state.show_locations_page = false;
+                        state.tab = ActiveTab::ProxyUnlock;
                     } else {
                         state.auto_location = false;
                     }
@@ -849,7 +929,7 @@ fn render_locations_page(ui: &mut egui::Ui, state: &mut AppState, lang: Lang) {
                 } else {
                     state.apply_location_selection(&code);
                 }
-                state.show_locations_page = false;
+                state.tab = ActiveTab::ProxyUnlock;
             }
         });
 }
@@ -1004,6 +1084,15 @@ fn resolve_location_display(state: &AppState, cc: &str, lang: Lang) -> String {
 }
 
 fn resolve_location_ping(state: &AppState, cc: &str) -> Option<i64> {
+    if let Some(ms) = state
+        .vpn_status
+        .as_ref()
+        .and_then(|s| s.last_test.as_ref())
+        .filter(|t| t.ok)
+        .and_then(|t| t.ping_ms())
+    {
+        return Some(ms);
+    }
     state
         .locations
         .iter()

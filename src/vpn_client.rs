@@ -103,6 +103,27 @@ pub struct WarpInfo {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+pub struct LastTestInfo {
+    #[serde(default, deserialize_with = "null_default")]
+    pub ok: bool,
+    #[serde(default)]
+    pub tunnel_ms: Option<i64>,
+    #[serde(default)]
+    pub response_ms: Option<i64>,
+    #[serde(default)]
+    pub total_ms: Option<i64>,
+}
+
+impl LastTestInfo {
+    pub fn ping_ms(&self) -> Option<i64> {
+        self.tunnel_ms
+            .filter(|&v| v > 0)
+            .or_else(|| self.response_ms.filter(|&v| v > 0))
+            .or_else(|| self.total_ms.filter(|&v| v > 0))
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct VpnStatus {
     #[serde(default, deserialize_with = "null_default")]
     pub state: VpnStateInfo,
@@ -116,6 +137,8 @@ pub struct VpnStatus {
     pub active_account: Value,
     #[serde(default)]
     pub exit: Option<ExitInfo>,
+    #[serde(default)]
+    pub last_test: Option<LastTestInfo>,
     #[allow(dead_code)]
     #[serde(default)]
     pub warp: Option<WarpInfo>,

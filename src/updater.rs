@@ -12,6 +12,19 @@ pub struct UpdateCheck {
     pub release_url: Option<String>,
 }
 
+pub fn can_pull_and_rebuild() -> bool {
+    !cfg!(windows) && resolve_repo_dir().is_some()
+}
+
+pub fn check_release_on_startup() -> Option<UpdateCheck> {
+    let chk = check_github_release().ok()?;
+    if chk.release_url.is_some() {
+        Some(chk)
+    } else {
+        None
+    }
+}
+
 pub fn check_update() -> Result<UpdateCheck, String> {
     if let Some(repo) = resolve_repo_dir() {
         run_git_cmd(&repo, &["fetch", "origin", "main"])?;
@@ -136,7 +149,7 @@ fn check_github_release() -> Result<UpdateCheck, String> {
 
     Ok(UpdateCheck {
         summary,
-        release_url: Some(html_url),
+        release_url: if has_update { Some(html_url) } else { None },
     })
 }
 

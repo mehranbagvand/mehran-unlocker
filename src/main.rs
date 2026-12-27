@@ -4,6 +4,7 @@ mod browser_signin;
 mod flags;
 mod i18n;
 mod orchestrator;
+mod tray;
 mod ui;
 mod updater;
 mod vpn_client;
@@ -25,6 +26,7 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([960.0, 680.0])
             .with_min_inner_size([760.0, 520.0])
+            .with_minimize_button(true)
             .with_icon(icon)
             .with_title("Mehran Unlocker — مهران آنلاکر"),
         ..Default::default()
